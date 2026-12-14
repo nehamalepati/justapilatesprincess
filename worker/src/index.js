@@ -12,6 +12,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { CONFIG } from "./config.js";
 import { sendConfirmation } from "./email.js";
+import { FEEDBACK_FORM, cleanFeedback, resultsPage, resultsCsv } from "./feedback.js";
 
 // ---------------------------------------------------------------- schedule
 
@@ -86,6 +87,11 @@ export class Ledger extends DurableObject {
       );
       CREATE INDEX IF NOT EXISTS slots_by_class ON booking_slots(date, time);
       CREATE INDEX IF NOT EXISTS bookings_by_session ON bookings(session_id);
+      CREATE TABLE IF NOT EXISTS feedback (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        created_at INTEGER NOT NULL,
+        answers TEXT NOT NULL            -- anonymous: no name, email or ip
+      );
     `);
     // emailed_at: when the thank-you email went out (0 = booked before emails existed)
     const cols = this.sql.exec(`PRAGMA table_info(bookings)`).toArray().map((c) => c.name);
@@ -93,6 +99,13 @@ export class Ledger extends DurableObject {
       this.sql.exec(`ALTER TABLE bookings ADD COLUMN emailed_at INTEGER`);
       this.sql.exec(`UPDATE bookings SET emailed_at = 0 WHERE status = 'confirmed'`);
     }
+  }
+
+  addFeedback(answers) {
+    this.sql.exec(`INSERT INTO feedback (created_at, answers) VALUES (?, ?)`, Date.now(), JSON.stringify(answers));
+  }
+  feedbackRows() {
+    return this.sql.exec(`SELECT created_at, answers FROM feedback ORDER BY id`).toArray();
   }
 
   /** claim a confirmed booking's thank-you email so it's only sent once */
@@ -407,6 +420,20 @@ async function releaseHold(request, env) {
   return json({ ok: true, status: after && after.status });
 }
 
+// ---------------------------------------------------------------- feedback form
+
+async function submitFeedback(request, env) {
+  const raw = await request.text();
+  if (raw.length > 20000) return json({ error: "that's a lot of words! please shorten a little" }, 413);
+  let body;
+  try { body = JSON.parse(raw); } catch { return json({ error: "bad request" }, 400); }
+  if (body._honey) return json({ ok: true });               // bots fill hidden fields
+  const r = cleanFeedback(body.answers);
+  if (r.error) return json({ error: r.error }, 400);
+  await ledger(env).addFeedback(r.answers);
+  return json({ ok: true });
+}
+
 // ---------------------------------------------------------------- admin roster
 
 function checkAdmin(request, env) {
@@ -482,7 +509,7 @@ details.move form{display:flex;gap:.5rem;margin-top:.5rem;align-items:center}det
 li button.go{color:#fff;background:#33224b;border-color:#33224b;margin:0;min-height:40px;padding:.45rem 1.1rem}
 p.msg{background:#fdfcfe;border-left:3px solid #c98b2d;border-radius:8px;padding:.6rem .9rem;font-weight:700}
 .empty{color:#9a8ab3;margin:0}p.note{color:#5a4678;font-size:.9rem}</style></head><body>
-<h1>class roster 👑</h1>${msg ? `<p class="msg">${esc(msg)}</p>` : ""}<p class="note">paid bookings only. <b>change class</b> moves someone to another class at no charge (let them know the new time). <b>checking out</b> means someone is paying right now; their spot is held up to ${CONFIG.holdMinutes} min.</p>
+<p style="margin:0"><a href="/admin/feedback" style="color:#7b5ea7;font-weight:700;font-size:.9rem">feedback results →</a></p><h1>class roster 👑</h1>${msg ? `<p class="msg">${esc(msg)}</p>` : ""}<p class="note">paid bookings only. <b>change class</b> moves someone to another class at no charge (let them know the new time). <b>checking out</b> means someone is paying right now; their spot is held up to ${CONFIG.holdMinutes} min.</p>
 ${cards}</body></html>`, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
 }
 
@@ -525,8 +552,10 @@ export default {
       if (pathname === "/api/checkout" && request.method === "POST") return await checkout(request, env);
       if (pathname === "/api/booking" && request.method === "GET") return await bookingStatus(url, env, ctx);
       if (pathname === "/api/release" && request.method === "POST") return await releaseHold(request, env);
+      if (pathname === "/api/feedback/form" && request.method === "GET") return json(FEEDBACK_FORM);
+      if (pathname === "/api/feedback" && request.method === "POST") return await submitFeedback(request, env);
 
-      if (pathname === "/admin" || pathname === "/admin/remove" || pathname === "/admin/move") {
+      if (pathname === "/admin" || pathname.startsWith("/admin/")) {
         if (!checkAdmin(request, env)) {
           return new Response("roster is password protected", {
             status: 401, headers: { "WWW-Authenticate": 'Basic realm="class roster", charset="UTF-8"' }
@@ -535,6 +564,14 @@ export default {
         if (pathname === "/admin" && request.method === "GET") return await adminPage(env, url);
         if (pathname === "/admin/remove" && request.method === "POST") return await adminRemove(request, env);
         if (pathname === "/admin/move" && request.method === "POST") return await adminMove(request, env);
+        if (pathname === "/admin/feedback") {
+          return new Response(resultsPage(await ledger(env).feedbackRows()),
+            { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
+        }
+        if (pathname === "/admin/feedback.csv") {
+          return new Response(resultsCsv(await ledger(env).feedbackRows()), { headers: {
+            "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="feedback.csv"', "Cache-Control": "no-store" } });
+        }
       }
 
       if (pathname === "/") return Response.redirect(`${env.SITE_URL}/classes.html`, 302);

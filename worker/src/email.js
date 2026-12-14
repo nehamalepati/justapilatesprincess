@@ -15,6 +15,7 @@ export const EMAIL = {
   classMinutes: 45,
   thanks: "thank you so much for booking just a weekly class. i can't wait to move with you and start the new year off right, together.",
   beforeClass: [
+    "mats are provided, so just bring yourself",
     "wear something comfy you can move and stretch in",
     "bring a water bottle",
     "arrive about 5 minutes early so we can start on time",
