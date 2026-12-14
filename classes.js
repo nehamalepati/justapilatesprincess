@@ -60,7 +60,7 @@ const BOOKING_API = "https://justapilatesprincess-booking.justapilatesprincess.w
       classes.push({ date, time: "11:00", dateLabel: dl, timeLabel: "11:00 am", spotsLeft: 6 - (i % 3) });
     }
     const avail = {
-      classes, capacity: 6, location: "blnd studio · newton highlands",
+      classes, capacity: 6, location: "blnd studio · 460 harrison ave, suite c20, boston (south end)",
       packages: { single: { label: "single class", classes: 1, price: 30 }, pack: { label: "4-class pack", classes: 4, price: 100 } }
     };
     if (path.startsWith("/api/availability")) return Promise.resolve(avail);

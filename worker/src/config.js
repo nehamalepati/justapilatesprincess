@@ -20,7 +20,7 @@ export const CONFIG = {
   skipDates: [
     // "2027-02-13",
   ],
-  location: "blnd studio · newton highlands",
+  location: "blnd studio · 460 harrison ave, suite c20, boston (south end)",
   className: "mat pilates",
   packages: {
     single: { label: "single class", classes: 1, priceCents: 3000 },
