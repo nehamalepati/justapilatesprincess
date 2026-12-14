@@ -20,7 +20,7 @@ export const EMAIL = {
     "arrive about 5 minutes early so we can start on time",
     "brand new to pilates? perfect. every move has an easier option"
   ],
-  changes: "need a different class? just reply to this email and i'll move you to another open class. bookings are final and non-refundable.",
+  changes: "a little note: all bookings are final and non-refundable.",
   signoff: "see you on the mat,",
   name: "neha 💜"
 };
@@ -95,10 +95,9 @@ export function buildConfirmation(booking, labels) {
           <tr><td style="padding:0 0 10px">
             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f2ecf9;border-radius:14px">
               <tr>
-                <td style="padding:14px 18px;font:700 16px/1.35 Helvetica,Arial,sans-serif;color:#33224b">${esc(when(c))}
-                  <div style="font:400 13px/1.4 Helvetica,Arial,sans-serif;color:#5a4678;padding-top:2px">${minutes} minutes · mat pilates</div></td>
-                <td align="right" style="padding:14px 18px;white-space:nowrap">
-                  <a href="${esc(googleCalUrl(c, title, minutes))}" style="font:700 12px Helvetica,Arial,sans-serif;color:#7b5ea7;text-decoration:none;border:1px solid #cdb9e6;border-radius:99px;padding:7px 12px;display:inline-block">+ calendar</a></td>
+                <td style="padding:14px 18px;font:700 17px/1.35 Karla,Helvetica,Arial,sans-serif;color:#33224b">${esc(when(c))}
+                  <div style="font:400 13px/1.4 Karla,Helvetica,Arial,sans-serif;color:#5a4678;padding:2px 0 10px">${minutes} minutes · mat pilates</div>
+                  <a href="${esc(googleCalUrl(c, title, minutes))}" style="font:700 12px Karla,Helvetica,Arial,sans-serif;color:#7b5ea7;text-decoration:none;border:1px solid #cdb9e6;border-radius:99px;padding:7px 12px;display:inline-block;background:#fdfcfe">+ add to calendar</a></td>
               </tr>
             </table>
           </td></tr>`).join("");
@@ -106,7 +105,8 @@ export function buildConfirmation(booking, labels) {
   const tips = EMAIL.beforeClass.map((t) => `<li style="margin:0 0 6px">${esc(t)}</li>`).join("");
 
   const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="light"><title>${esc(subject)}</title></head>
+<meta name="color-scheme" content="light">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600&family=Karla:wght@400;700&display=swap" rel="stylesheet"><title>${esc(subject)}</title></head>
 <body style="margin:0;padding:0;background:#f2ecf9">
 <div style="display:none;max-height:0;overflow:hidden">${esc(n > 1 ? `your ${n} classes are booked. dates, address and calendar links inside.` : `your class is booked. the address and a calendar link are inside.`)}</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f2ecf9">
@@ -114,33 +114,33 @@ export function buildConfirmation(booking, labels) {
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#fdfcfe;border-radius:22px;overflow:hidden">
       <tr><td style="background:#33224b;padding:30px 28px 26px;text-align:center">
         <img src="${EMAIL.logo}" width="84" height="84" alt="just a pilates princess" style="border-radius:50%;border:2px solid #e8c98a;display:inline-block">
-        <div style="font:700 12px/1 Helvetica,Arial,sans-serif;letter-spacing:4px;color:#e8c98a;padding-top:16px">JUST A WEEKLY CLASS</div>
+        <div style="font:700 12px/1 Karla,Helvetica,Arial,sans-serif;letter-spacing:4px;color:#e8c98a;padding-top:16px">JUST A WEEKLY CLASS</div>
       </td></tr>
       <tr><td style="padding:30px 28px 6px">
-        <h1 style="margin:0 0 12px;font:600 30px/1.15 Georgia,'Times New Roman',serif;color:#33224b">you're booked, ${esc(first)}! 👑</h1>
-        <p style="margin:0 0 22px;font:400 16px/1.6 Helvetica,Arial,sans-serif;color:#5a4678">${esc(EMAIL.thanks)}</p>
-        <div style="font:700 12px/1 Helvetica,Arial,sans-serif;letter-spacing:3px;color:#c98b2d;padding-bottom:12px">YOUR ${n > 1 ? `${n} CLASSES` : "CLASS"}</div>
+        <h1 style="margin:0 0 12px;font:600 34px/1.1 'Cormorant Garamond',Georgia,'Times New Roman',serif;color:#33224b">you're booked, ${esc(first)}! 👑</h1>
+        <p style="margin:0 0 22px;font:400 16px/1.6 Karla,Helvetica,Arial,sans-serif;color:#5a4678">${esc(EMAIL.thanks)}</p>
+        <div style="font:700 12px/1 Karla,Helvetica,Arial,sans-serif;letter-spacing:3px;color:#c98b2d;padding-bottom:12px">YOUR ${n > 1 ? `${n} CLASSES` : "CLASS"}</div>
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0">${classRows}</table>
-        <p style="margin:4px 0 0;font:400 13px/1.5 Helvetica,Arial,sans-serif;color:#5a4678">${esc(labels.packageLabel)} · ${amount} paid · your stripe receipt comes in a separate email. the attached calendar file adds ${n > 1 ? "every class" : "your class"} in one tap.</p>
+        <p style="margin:4px 0 0;font:400 13px/1.5 Karla,Helvetica,Arial,sans-serif;color:#5a4678">${esc(labels.packageLabel)} · ${amount} paid · your stripe receipt comes in a separate email. the attached calendar file adds ${n > 1 ? "every class" : "your class"} in one tap.</p>
       </td></tr>
       <tr><td style="padding:22px 28px 6px">
-        <div style="font:700 12px/1 Helvetica,Arial,sans-serif;letter-spacing:3px;color:#c98b2d;padding-bottom:10px">WHERE</div>
-        <p style="margin:0;font:700 16px/1.5 Helvetica,Arial,sans-serif;color:#33224b">${esc(EMAIL.studio)}</p>
-        <p style="margin:0 0 6px;font:400 15px/1.5 Helvetica,Arial,sans-serif"><a href="${EMAIL.mapUrl}" style="color:#7b5ea7">${esc(EMAIL.address)}</a></p>
+        <div style="font:700 12px/1 Karla,Helvetica,Arial,sans-serif;letter-spacing:3px;color:#c98b2d;padding-bottom:10px">WHERE</div>
+        <p style="margin:0;font:700 16px/1.5 Karla,Helvetica,Arial,sans-serif;color:#33224b">${esc(EMAIL.studio)}</p>
+        <p style="margin:0 0 6px;font:400 15px/1.5 Karla,Helvetica,Arial,sans-serif"><a href="${EMAIL.mapUrl}" style="color:#7b5ea7">${esc(EMAIL.address)}</a></p>
       </td></tr>
       <tr><td style="padding:18px 28px 6px">
-        <div style="font:700 12px/1 Helvetica,Arial,sans-serif;letter-spacing:3px;color:#c98b2d;padding-bottom:10px">BEFORE CLASS</div>
-        <ul style="margin:0;padding-left:20px;font:400 15px/1.5 Helvetica,Arial,sans-serif;color:#5a4678">${tips}</ul>
+        <div style="font:700 12px/1 Karla,Helvetica,Arial,sans-serif;letter-spacing:3px;color:#c98b2d;padding-bottom:10px">BEFORE CLASS</div>
+        <ul style="margin:0;padding-left:20px;font:400 15px/1.5 Karla,Helvetica,Arial,sans-serif;color:#5a4678">${tips}</ul>
       </td></tr>
       <tr><td style="padding:18px 28px 0">
-        <p style="margin:0;padding:14px 16px;background:#f2ecf9;border-left:3px solid #c98b2d;border-radius:10px;font:400 14px/1.55 Helvetica,Arial,sans-serif;color:#5a4678">${esc(EMAIL.changes)}</p>
+        <p style="margin:0;padding:14px 16px;background:#f2ecf9;border-left:3px solid #c98b2d;border-radius:10px;font:400 14px/1.55 Karla,Helvetica,Arial,sans-serif;color:#5a4678">${esc(EMAIL.changes)}</p>
       </td></tr>
       <tr><td style="padding:24px 28px 30px">
-        <p style="margin:0;font:400 16px/1.5 Helvetica,Arial,sans-serif;color:#5a4678">${esc(EMAIL.signoff)}</p>
-        <p style="margin:2px 0 0;font:600 24px/1.3 Georgia,'Times New Roman',serif;color:#33224b">${esc(EMAIL.name)}</p>
+        <p style="margin:0;font:400 16px/1.5 Karla,Helvetica,Arial,sans-serif;color:#5a4678">${esc(EMAIL.signoff)}</p>
+        <p style="margin:2px 0 0;font:600 28px/1.25 'Cormorant Garamond',Georgia,'Times New Roman',serif;color:#33224b">${esc(EMAIL.name)}</p>
       </td></tr>
     </table>
-    <p style="margin:18px 0 0;font:400 12px/1.6 Helvetica,Arial,sans-serif;color:#7b5ea7;text-align:center">
+    <p style="margin:18px 0 0;font:400 12px/1.6 Karla,Helvetica,Arial,sans-serif;color:#7b5ea7;text-align:center">
       just a pilates princess · <a href="${EMAIL.site}" style="color:#7b5ea7">justapilatesprincess.com</a><br>
       you're getting this because you booked a class. movement is not medical advice.</p>
   </td></tr>
