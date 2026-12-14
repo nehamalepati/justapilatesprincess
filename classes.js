@@ -297,7 +297,7 @@ const BOOKING_API = "https://justapilatesprincess-booking.justapilatesprincess.w
           returnUrl: location.origin + location.pathname
         })
       });
-      if (DEMO) { await showBooked("cs_demo"); return; }
+      if (DEMO) { showDemoCheckout(); return; }
       location.href = res.url;
     } catch (err) {
       formError.textContent = err.message + (err.body && err.body.detail ? ` (${err.body.detail})` : "");
@@ -307,6 +307,46 @@ const BOOKING_API = "https://justapilatesprincess-booking.justapilatesprincess.w
       if (err.body && err.body.full) await load(); // refresh spots
     }
   });
+
+  // ---------- preview only: a stand-in for stripe's checkout page ----------
+  function showDemoCheckout() {
+    const p = data.packages[state.pkg];
+    let box = $("demo-checkout");
+    if (!box) {
+      box = document.createElement("div");
+      box.id = "demo-checkout";
+      box.className = "booking-form demo-checkout";
+      form.parentNode.insertBefore(box, form);
+    }
+    const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    const email = form.elements["email"].value.trim();
+    box.innerHTML = `
+      <p class="form-banner">✨ preview: on your live site, this step is stripe's secure checkout page. nothing is charged here.</p>
+      <span class="demo-step">last step · payment</span>
+      <h3>secure checkout</h3>
+      <div class="demo-order">
+        <div class="demo-line"><span>just a weekly class: ${esc(p.label)}</span><strong>$${p.price}</strong></div>
+        <ul>${state.slots.map((sl) => `<li>${esc(label(sl))}</li>`).join("")}</ul>
+        <div class="demo-line demo-total"><span>total due today</span><strong>$${p.price}</strong></div>
+      </div>
+      <div class="field"><label>email</label><input type="email" value="${esc(email)}" disabled></div>
+      <div class="field"><label>card</label><input type="text" value="4242 4242 4242 4242 · 12/30 · 123" disabled></div>
+      <p class="demo-note">all class bookings are final and non-refundable. your spot${state.slots.length > 1 ? "s are" : " is"} held for 30 minutes while you check out 👑</p>
+      <button type="button" class="btn btn-solid" id="demo-pay">pay $${p.price}</button>
+      <button type="button" class="btn btn-ghost" id="demo-back">← back (cancel checkout)</button>`;
+    form.hidden = true;
+    box.hidden = false;
+    box.scrollIntoView({ behavior: "smooth", block: "start" });
+    $("demo-pay").addEventListener("click", async () => { box.hidden = true; await showBooked("cs_demo"); });
+    $("demo-back").addEventListener("click", () => {
+      box.hidden = true;
+      form.hidden = false;
+      submitBtn.disabled = false;
+      submitBtn.textContent = "continue to payment →";
+      showBanner("no worries, checkout was canceled and you weren't charged. pick again whenever you're ready. (✨ preview mode)");
+      form.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  }
 
   // ---------- coming back from stripe ----------
   async function showBooked(sessionId) {
@@ -378,7 +418,7 @@ const BOOKING_API = "https://justapilatesprincess-booking.justapilatesprincess.w
       try { await api("/api/release", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ booking_id: canceled }) }); } catch { /* the 10-minute cleanup will catch it */ }
       showBanner("no worries, checkout was canceled and you weren't charged. pick again whenever you're ready.");
     }
-    if (DEMO) showBanner((banner.textContent ? banner.textContent + " " : "") + "✨ preview mode: no real bookings or payments.");
+    if (DEMO) showBanner((banner.textContent ? banner.textContent + " " : "") + "✨ preview mode: try a booking start to finish, including a pretend checkout. nothing is charged.");
     await load();
   })();
 })();

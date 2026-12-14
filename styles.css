@@ -2206,3 +2206,14 @@ button.cal-day.is-full:not(.is-chosen) { background: transparent; color: var(--i
   .nav-links { gap: 1.1rem; }
   .nav { gap: 1rem; }
 }
+
+/* preview mode only: stand-in for stripe checkout */
+.demo-checkout[hidden] { display: none; }
+.demo-step { font-size: 0.78rem; font-weight: 700; letter-spacing: 0.16em; color: var(--marigold); }
+.demo-checkout h3 { font-size: 1.7rem; margin-top: -0.6rem; }
+.demo-order { background: var(--lilac-wash); border-radius: 12px; padding: 0.9rem 1rem; display: grid; gap: 0.5rem; }
+.demo-order ul { list-style: none; display: grid; gap: 0.2rem; font-size: 0.92rem; color: var(--ink-soft); }
+.demo-line { display: flex; justify-content: space-between; gap: 1rem; }
+.demo-total { border-top: 1px solid var(--lilac-tint); padding-top: 0.5rem; }
+.demo-note { font-size: 0.88rem; color: var(--ink-soft); }
+.field input:disabled { opacity: 0.75; }
