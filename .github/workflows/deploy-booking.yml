@@ -1,0 +1,29 @@
+# deploys the booking server (worker/) to cloudflare whenever it changes.
+# needs these repo secrets: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID,
+# STRIPE_SECRET_KEY, ADMIN_PASSWORD
+name: deploy booking server
+
+on:
+  push:
+    branches: [main, weekly-class-booking]
+    paths: ["worker/**", ".github/workflows/deploy-booking.yml"]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: deploy to cloudflare
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: worker
+          wranglerVersion: "4.173.1"
+          secrets: |
+            STRIPE_SECRET_KEY
+            ADMIN_PASSWORD
+        env:
+          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}

@@ -46,7 +46,7 @@ The top of `contact.html` is a full booking system — **nothing to track by han
 1. Visitors choose **single class ($30)** or **4-class pack ($100)**, then pick their class (or all 4 pack classes) on the calendar. Each time shows spots left; full classes can't be picked.
 2. **Continue to payment** holds their spot(s) and opens a secure Stripe checkout. No payment = no booking; abandoned checkouts free their spots after ~30 minutes.
 3. After paying they land back on the site with a "you're booked" screen, and Stripe emails them a receipt listing their class dates.
-4. **Your roster**: `https://justapilatesprincess-booking.<your-subdomain>.workers.dev/admin` (password = the `ADMIN_PASSWORD` repo secret). It lists who's coming to every upcoming class. Refunds happen in your Stripe dashboard; the roster's "remove" button frees their spot.
+4. **Your roster**: https://justapilatesprincess-booking.justapilatesprincess.workers.dev/admin (password = the `ADMIN_PASSWORD` repo secret). It lists who's coming to every upcoming class. Refunds happen in your Stripe dashboard; the roster's "remove" button frees their spot.
 
 **How it's built:** a small Cloudflare Worker in `worker/` (free plan) keeps the bookings and talks to Stripe. It redeploys automatically through `.github/workflows/deploy-booking.yml` whenever `worker/` changes. `classes.js` holds its address in `BOOKING_API` (empty = preview mode with pretend classes).
 

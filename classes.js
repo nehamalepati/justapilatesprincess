@@ -7,7 +7,7 @@
  * "you're booked" when they come back. BOOKING_API is the booking server's
  * address; leave it empty (or add ?demo=1 to the url) for a pretend preview.
  */
-const BOOKING_API = "";
+const BOOKING_API = "https://justapilatesprincess-booking.justapilatesprincess.workers.dev";
 
 (function () {
   const form = document.getElementById("class-form");
