@@ -24,7 +24,7 @@ export const CONFIG = {
     // "2027-02-13",
   ],
   location: "blnd studio · 460 harrison ave, suite c20, boston (south end)",
-  className: "mat pilates",
+  className: "45-minute mat pilates",
   packages: {
     single: { label: "single class", classes: 1, priceCents: 3000 },
     pack: { label: "4-class pack", classes: 4, priceCents: 10000 }
