@@ -1,0 +1,22 @@
+# booking server for justapilatesprincess.com (cloudflare worker)
+# deployed automatically by .github/workflows/deploy-booking.yml
+name = "justapilatesprincess-booking"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+[vars]
+SITE_URL = "https://justapilatesprincess.com"
+
+[[durable_objects.bindings]]
+name = "LEDGER"
+class_name = "Ledger"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Ledger"]
+
+# every 10 minutes: confirm paid bookings whose visitors closed the tab,
+# and free spots from checkouts that were abandoned
+[triggers]
+crons = ["*/10 * * * *"]

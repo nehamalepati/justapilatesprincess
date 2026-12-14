@@ -61,7 +61,7 @@
   </header>
 
   <main>
-    <!-- ============ WEEKLY CLASS BOOKING (settings live in classes.js) ============ -->
+    <!-- ============ WEEKLY CLASS BOOKING (schedule + prices: worker/src/config.js) ============ -->
     <section id="weekly-class" class="weekly-class">
       <div class="wrap contact-grid">
 
@@ -69,7 +69,7 @@
           <span class="eyebrow"><span class="telugu">నేహా</span> · neha &nbsp;·&nbsp; every saturday</span>
           <h2>just a weekly class</h2>
           <p>beginner-friendly mat pilates every saturday, starting jan 2. let's start the new year off right,
-            together. pick your saturday, reserve your spot, and pay by zelle — that's it.</p>
+            together. pick your class (or all four for a pack), pay, and you're in — 6 spots per class.</p>
 
           <ul class="class-facts">
             <li><span class="fact-label">when</span><span>saturdays · 10:00 am &amp; 11:00 am</span></li>
@@ -90,55 +90,66 @@
             </div>
           </div>
 
-          <p class="zelle-note">💜 payment is by <strong>zelle</strong> — it's already built into most banking apps, and
-            there are no fees for either of us.</p>
+          <p class="pay-note">💜 pay securely online when you book — you'll get a receipt with your class dates by
+            email.</p>
           <p class="jump-link"><a href="#private">looking for a private session or event? ↓</a></p>
         </div>
 
         <div class="class-booking">
+          <!-- shown when someone comes back from stripe -->
+          <div class="booking-form class-done" id="class-done" hidden>
+            <span class="done-crown" aria-hidden="true">
+              <svg width="40" height="28" viewBox="0 0 44 30" fill="none" stroke="currentColor" stroke-width="1.8"
+                stroke-linejoin="round">
+                <path d="M4 22 L2 6 L12 14 L22 2 L32 14 L42 6 L40 22 Z" />
+                <line x1="7" y1="27" x2="37" y2="27" stroke-linecap="round" />
+              </svg>
+            </span>
+            <h3 tabindex="-1" id="done-title">you're booked, princess!</h3>
+            <p class="done-note" id="done-sub"></p>
+            <ul class="done-classes" id="done-classes"></ul>
+            <p class="done-note" id="done-where"></p>
+            <a class="btn btn-ghost" href="contact.html#weekly-class" id="book-another">book another class</a>
+          </div>
+
           <form class="booking-form" id="class-form" novalidate>
             <img class="form-stamp" src="images/logo.jpg" alt="" onerror="this.style.display='none'">
-            <input type="text" name="_honey" style="display:none" tabindex="-1" autocomplete="off">
 
-            <div class="field">
-              <span class="field-label" id="lbl-date">1 · pick a saturday</span>
-              <div class="cal-head">
-                <button type="button" class="cal-nav" id="cal-prev" aria-label="previous month">‹</button>
-                <span class="cal-title" id="cal-title" aria-live="polite"></span>
-                <button type="button" class="cal-nav" id="cal-next" aria-label="next month">›</button>
-              </div>
-              <div class="cal-grid" id="class-cal" role="group" aria-labelledby="lbl-date"></div>
-              <p class="pick-error" id="err-date" hidden></p>
-            </div>
-
-            <div class="field">
-              <span class="field-label" id="lbl-time">2 · pick a time</span>
-              <p class="times-hint" id="times-hint"></p>
-              <div class="chip-row" id="class-times" role="group" aria-labelledby="lbl-time"></div>
-              <p class="pick-error" id="err-time" hidden></p>
-            </div>
+            <p class="form-banner" id="class-banner" role="status" hidden></p>
 
             <fieldset class="field pkg-fieldset" id="pkg-fieldset">
-              <legend class="field-label">3 · choose your package</legend>
+              <legend class="field-label">1 · choose your package</legend>
               <label class="pkg">
                 <input type="radio" name="package" value="single">
-                <span class="pkg-body"><span class="pkg-name">single class</span><span class="pkg-sub">drop in</span></span>
+                <span class="pkg-body"><span class="pkg-name">single class</span><span class="pkg-sub">pick 1
+                    class</span></span>
                 <span class="pkg-price">$30</span>
               </label>
               <label class="pkg">
                 <input type="radio" name="package" value="pack">
-                <span class="pkg-body"><span class="pkg-name">4-class pack</span><span class="pkg-sub">this class + 3 more ·
-                    $25 each</span></span>
+                <span class="pkg-body"><span class="pkg-name">4-class pack</span><span class="pkg-sub">pick your 4
+                    classes now · $25 each</span></span>
                 <span class="pkg-price">$100</span>
-              </label>
-              <label class="pkg">
-                <input type="radio" name="package" value="credit">
-                <span class="pkg-body"><span class="pkg-name">i already have a 4-pack</span><span class="pkg-sub">use one of
-                    my class credits</span></span>
-                <span class="pkg-price">$0</span>
               </label>
               <p class="pick-error" id="err-package" hidden></p>
             </fieldset>
+
+            <div class="field">
+              <span class="field-label" id="lbl-date">2 · <span id="pick-title">pick your class</span></span>
+              <div class="cal-head">
+                <button type="button" class="cal-nav" id="cal-prev" aria-label="previous month">‹</button>
+                <span class="cal-title" id="cal-title" aria-live="polite">loading classes…</span>
+                <button type="button" class="cal-nav" id="cal-next" aria-label="next month">›</button>
+              </div>
+              <div class="cal-grid" id="class-cal" role="group" aria-labelledby="lbl-date"></div>
+              <p class="times-hint" id="times-hint"></p>
+              <div class="chip-row" id="class-times" role="group" aria-label="class times"></div>
+              <div class="picked" id="picked" hidden>
+                <span class="picked-head" id="picked-head"></span>
+                <ul id="picked-list"></ul>
+              </div>
+              <p class="pick-error" id="err-slots" hidden></p>
+            </div>
 
             <div class="field">
               <label for="c-name">Your name</label>
@@ -146,7 +157,7 @@
             </div>
 
             <div class="field">
-              <label for="c-email">Email</label>
+              <label for="c-email">Email <span class="optional">(your receipt goes here)</span></label>
               <input id="c-email" type="email" name="email" required autocomplete="email">
             </div>
 
@@ -170,57 +181,11 @@
 
             <p class="class-summary" id="class-summary" aria-live="polite" hidden></p>
 
-            <button class="btn btn-solid" type="submit" id="class-submit">reserve my spot ✨</button>
-            <p class="form-note form-error" id="class-form-error" role="alert" hidden>hmm, that didn't go through —
-              try again in a minute, or email <a href="mailto:justapilatesprincess@gmail.com">justapilatesprincess@gmail.com</a>
-              and i'll book you in by hand 💜</p>
-            <p class="form-note">after you reserve, you'll see exactly what to send by zelle. your spot is confirmed once
-              your payment comes through.</p>
+            <button class="btn btn-solid" type="submit" id="class-submit">continue to payment →</button>
+            <p class="form-note form-error" id="class-form-error" role="alert" hidden></p>
+            <p class="form-note">you'll pay securely on stripe. your spot is held while you check out, and you're booked
+              the moment payment goes through.</p>
           </form>
-
-          <div class="booking-form class-done" id="class-done" hidden>
-            <span class="done-crown" aria-hidden="true">
-              <svg width="40" height="28" viewBox="0 0 44 30" fill="none" stroke="currentColor" stroke-width="1.8"
-                stroke-linejoin="round">
-                <path d="M4 22 L2 6 L12 14 L22 2 L32 14 L42 6 L40 22 Z" />
-                <line x1="7" y1="27" x2="37" y2="27" stroke-linecap="round" />
-              </svg>
-            </span>
-            <h3 tabindex="-1">you're on the list, princess!</h3>
-            <p class="done-class" id="done-class"></p>
-
-            <div id="done-pay" hidden>
-              <p class="done-step">one last step — send your payment by zelle:</p>
-              <dl class="pay-box">
-                <div><dt>amount</dt><dd class="pay-amount" id="pay-amount"></dd></div>
-                <div>
-                  <dt>send to</dt>
-                  <dd><span id="pay-to"></span> <button type="button" class="copy-btn" id="copy-to">copy</button></dd>
-                </div>
-                <div>
-                  <dt>memo</dt>
-                  <dd><span id="pay-memo" class="keep-case"></span> <button type="button" class="copy-btn"
-                      id="copy-memo">copy</button></dd>
-                </div>
-              </dl>
-              <ol class="pay-steps">
-                <li>open your banking app and tap <strong>zelle</strong> → send</li>
-                <li>enter the number above and double-check that neha's name pops up</li>
-                <li>add the amount and memo, then send 💜</li>
-              </ol>
-              <p class="done-note" id="done-pack-note" hidden>your 4-pack covers this class plus 3 more — just pick
-                "i already have a 4-pack" when you book the next ones.</p>
-              <p class="done-note">your spot is held once your payment comes through, and i'll email you a
-                confirmation. no zelle? email me and we'll sort it out.</p>
-            </div>
-
-            <div id="done-free" hidden>
-              <p class="done-note">you're using a class from your 4-pack, so there's nothing to pay. i'll email you a
-                confirmation once i've checked it off 👑</p>
-            </div>
-
-            <button type="button" class="btn btn-ghost" id="book-another">book another saturday</button>
-          </div>
         </div>
 
       </div>

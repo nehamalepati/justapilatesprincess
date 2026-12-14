@@ -1986,8 +1986,7 @@ select:focus-visible, textarea:focus-visible {
 .price-amt { font-family: var(--font-display); font-size: 2.6rem; line-height: 1.1; }
 .price-sub { font-size: 0.82rem; opacity: 0.8; }
 
-.contact-info .zelle-note { margin-top: 1.6rem; font-size: 0.95rem; }
-.contact-info .zelle-note strong { color: var(--ink); }
+.contact-info .pay-note { margin-top: 1.6rem; font-size: 0.95rem; }
 .contact-info .jump-link a {
   color: var(--violet);
   text-decoration: none;
@@ -2136,65 +2135,65 @@ button.cal-day:focus-visible, .chip:focus-visible, .cal-nav:focus-visible {
 .form-error { color: #a04545; font-weight: 700; }
 :root[data-theme="dark"] .form-error { color: #e59a9a; }
 
-/* after booking */
+/* chosen saturdays + full days on the calendar */
+button.cal-day { position: relative; }
+button.cal-day.is-chosen::after {
+  content: "";
+  position: absolute;
+  bottom: 5px;
+  width: 6px; height: 6px;
+  border-radius: 50%;
+  background: var(--marigold);
+}
+button.cal-day.is-full:not(.is-chosen) { background: transparent; color: var(--ink-soft); text-decoration: line-through; border-color: var(--lilac-tint); }
+
+/* time chips show spots left */
+.time-chip { display: grid; justify-items: center; line-height: 1.25; padding: 0.55rem 1.4rem; }
+.time-chip small { font-size: 0.75rem; font-weight: 500; opacity: 0.8; }
+.chip.time-chip:disabled { text-decoration: none; }
+
+/* the classes you've picked */
+.picked { background: var(--lilac-wash); border-radius: 12px; padding: 0.8rem 1rem; }
+.picked[hidden] { display: none; }
+.picked-head { font-size: 0.78rem; font-weight: 700; letter-spacing: 0.16em; color: var(--marigold); }
+.picked ul { list-style: none; display: grid; gap: 0.3rem; margin-top: 0.4rem; }
+.picked li { display: flex; justify-content: space-between; align-items: center; gap: 0.6rem; font-weight: 700; }
+.picked li.is-empty { font-weight: 400; font-size: 0.88rem; color: var(--ink-soft); opacity: 0.75; }
+.picked-x {
+  border: none; background: none; cursor: pointer;
+  color: var(--ink-soft); font-size: 0.85rem;
+  width: 28px; height: 28px; border-radius: 50%;
+}
+.picked-x:hover { background: var(--lilac-tint); color: var(--ink); }
+
+.form-banner {
+  background: var(--lilac-wash);
+  border-left: 3px solid var(--marigold);
+  border-radius: 10px;
+  padding: 0.7rem 1rem;
+  font-size: 0.9rem;
+  color: var(--ink-soft);
+}
+.form-banner[hidden] { display: none; }
+
+/* after paying */
 .class-done { justify-items: center; text-align: center; }
-.class-done[hidden] { display: none; }
+.class-done[hidden], .booking-form[hidden] { display: none; }
 .class-done h3 { font-size: 1.9rem; outline: none; }
 .done-crown { color: var(--marigold); }
-.done-class { color: var(--violet); font-weight: 700; margin-top: -0.6rem; }
-.done-step { font-weight: 700; margin-bottom: 0.8rem; }
-.done-note { font-size: 0.92rem; color: var(--ink-soft); margin-top: 0.9rem; }
-#done-pay, #done-free { width: 100%; }
-
-.pay-box {
-  display: grid;
-  gap: 0.1rem;
+.done-note { font-size: 0.95rem; color: var(--ink-soft); }
+.done-classes { list-style: none; display: grid; gap: 0.45rem; width: 100%; }
+.done-classes:empty { display: none; }
+.done-classes li {
   background: var(--lilac-wash);
-  border-radius: 14px;
-  padding: 0.6rem 1.2rem;
-  text-align: left;
-}
-.pay-box > div {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 1rem;
-  padding: 0.6rem 0;
-}
-.pay-box > div + div { border-top: 1px solid var(--lilac-tint); }
-.pay-box dt { font-size: 0.78rem; font-weight: 700; letter-spacing: 0.18em; color: var(--marigold); }
-.pay-box dd { display: flex; align-items: center; gap: 0.6rem; font-weight: 700; text-align: right; }
-.pay-amount { font-family: var(--font-display); font-size: 1.9rem; font-weight: 600; }
-.copy-btn {
-  font-family: var(--font-body);
-  font-size: 0.78rem;
+  border-radius: 10px;
+  padding: 0.65rem 1rem;
   font-weight: 700;
-  letter-spacing: 0.06em;
-  padding: 0.3rem 0.75rem;
-  border-radius: 999px;
-  border: 1.5px solid rgba(123, 94, 167, 0.45);
-  background: var(--paper);
-  color: var(--violet);
-  cursor: pointer;
-  white-space: nowrap;
 }
-.copy-btn:hover { background: var(--lilac-tint); }
-
-.pay-steps {
-  text-align: left;
-  margin: 1rem 0 0 1.2rem;
-  display: grid;
-  gap: 0.35rem;
-  color: var(--ink-soft);
-  font-size: 0.95rem;
-}
-.pay-steps strong { color: var(--ink); }
 
 @media (max-width: 430px) {
   .price-amt { font-size: 2.2rem; }
-  .pay-box { padding: 0.4rem 0.9rem; }
-  .pay-box > div { flex-direction: column; align-items: flex-start; gap: 0.2rem; }
-  .pay-box dd { text-align: left; }
+  .time-chip { padding: 0.5rem 1.1rem; }
 }
 /* the generic ".field label" style is for field captions — not the package cards */
 .field label.pkg { font-size: 1rem; letter-spacing: 0; color: var(--ink); }

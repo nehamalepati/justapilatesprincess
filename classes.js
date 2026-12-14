@@ -1,116 +1,106 @@
 /* just a pilates princess — weekly class booking (contact.html)
  *
- * ✏️  EDIT HERE — everything about the weekly class lives in CLASS_CONFIG:
- *   - firstClass:  the first saturday (yyyy-mm-dd)
- *   - weeksAhead:  how many saturdays people can see & book at once
- *   - times:       the class times (24h "hh:mm" + how it's shown)
- *   - skipDates:   saturdays with no class (holidays, travel…) — add "yyyy-mm-dd"
- *   - packages:    names + prices
- *   - zelle:       where payments go
+ * the schedule, prices and class size live on the booking server:
+ *   worker/src/config.js   ← edit that file to skip a saturday, change times, etc.
  *
- * how it works: the booking is emailed to you through FormSubmit (same as the
- * private-session form), then the visitor sees zelle instructions with the exact
- * amount + memo. you match the zelle payment to the booking email and send a
- * confirmation. this is a static site, so there's no live "spots left" count
- * and 4-pack credits are tracked by you.
+ * this file just draws the calendar, sends people to stripe to pay, and shows
+ * "you're booked" when they come back. BOOKING_API is the booking server's
+ * address; leave it empty (or add ?demo=1 to the url) for a pretend preview.
  */
-
-const CLASS_CONFIG = {
-  firstClass: "2027-01-02",
-  weeksAhead: 8,
-  times: [
-    { value: "10:00", label: "10:00 am" },
-    { value: "11:00", label: "11:00 am" }
-  ],
-  skipDates: [
-    // "2027-02-13",
-  ],
-  location: "blnd studio · newton highlands",
-  className: "mat pilates",
-  packages: {
-    single: { label: "single class", price: 30 },
-    pack:   { label: "4-class pack", price: 100 },
-    credit: { label: "using a class from my 4-pack", price: 0 }
-  },
-  zelle: {
-    display: "(732) 402-4395",
-    copy: "7324024395"
-  },
-  formEndpoint: "https://formsubmit.co/ajax/justapilatesprincess@gmail.com"
-};
+const BOOKING_API = "";
 
 (function () {
   const form = document.getElementById("class-form");
   if (!form) return;
 
+  const params = new URLSearchParams(location.search);
+  const DEMO = !BOOKING_API || params.has("demo");
   const MONTHS = ["january", "february", "march", "april", "may", "june", "july",
     "august", "september", "october", "november", "december"];
-  const DOW = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 
-  // ---------- date helpers (all dates are "yyyy-mm-dd" strings, eastern time) ----------
-  const pad = (n) => String(n).padStart(2, "0");
-  const toKey = (y, m, d) => `${y}-${pad(m)}-${pad(d)}`;
-  const parseKey = (k) => k.split("-").map(Number);
-  const utc = (k) => { const [y, m, d] = parseKey(k); return new Date(Date.UTC(y, m - 1, d)); };
-  const addDays = (k, n) => { const t = utc(k); t.setUTCDate(t.getUTCDate() + n); return toKey(t.getUTCFullYear(), t.getUTCMonth() + 1, t.getUTCDate()); };
-  const shortDate = (k) => { const [, m, d] = parseKey(k); return `sat, ${MONTHS[m - 1].slice(0, 3)} ${d}`; };
-
-  function nowEastern() {
-    const parts = {};
-    new Intl.DateTimeFormat("en-US", {
-      timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit",
-      hour: "2-digit", minute: "2-digit", hourCycle: "h23"
-    }).formatToParts(new Date()).forEach((p) => { parts[p.type] = p.value; });
-    return { date: `${parts.year}-${parts.month}-${parts.day}`, time: `${parts.hour}:${parts.minute}` };
-  }
-
-  // a class can be booked until it starts
-  function openTimes(dateKey) {
-    const now = nowEastern();
-    if (dateKey < now.date) return [];
-    if (dateKey > now.date) return CLASS_CONFIG.times;
-    return CLASS_CONFIG.times.filter((t) => t.value > now.time);
-  }
-
-  function availableSaturdays() {
-    const today = nowEastern().date;
-    let start = CLASS_CONFIG.firstClass;
-    // jump forward to the first saturday that's today or later
-    while (start < today) start = addDays(start, 7);
-    const out = [];
-    for (let i = 0; i < CLASS_CONFIG.weeksAhead; i++) {
-      const k = addDays(start, i * 7);
-      if (!CLASS_CONFIG.skipDates.includes(k) && openTimes(k).length) out.push(k);
-    }
-    return out;
-  }
+  // ---------- elements ----------
+  const $ = (id) => document.getElementById(id);
+  const cal = $("class-cal"), calTitle = $("cal-title"), calPrev = $("cal-prev"), calNext = $("cal-next");
+  const timesBox = $("class-times"), timesHint = $("times-hint");
+  const picked = $("picked"), pickedHead = $("picked-head"), pickedList = $("picked-list");
+  const pickTitle = $("pick-title"), summary = $("class-summary");
+  const submitBtn = $("class-submit"), formError = $("class-form-error"), banner = $("class-banner");
+  const done = $("class-done");
 
   // ---------- state ----------
-  const dates = availableSaturdays();
-  const state = { date: null, time: null, pkg: null };
+  let data = null;               // availability from the server
+  let monthIdx = 0;
+  const state = { pkg: null, day: null, slots: [] }; // slots: [{date, time}]
+
+  const key = (s) => `${s.date} ${s.time}`;
+  const classOf = (s) => data.classes.find((c) => key(c) === key(s));
+  const label = (s) => { const c = classOf(s); return c ? `${c.dateLabel} · ${c.timeLabel}` : key(s); };
+  const needed = () => (state.pkg && data ? data.packages[state.pkg].classes : 1);
+
+  // ---------- server (or demo) ----------
+  async function api(path, opts) {
+    if (DEMO) return demoApi(path, opts);
+    const res = await fetch(BOOKING_API + path, opts);
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) { const e = new Error(body.error || "request failed"); e.body = body; throw e; }
+    return body;
+  }
+
+  function demoApi(path, opts) {
+    // a pretend schedule so the page can be previewed before the server exists
+    const pad = (n) => String(n).padStart(2, "0");
+    const MON = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+    const classes = [];
+    for (let i = 0; i < 10; i++) {
+      const t = new Date(Date.UTC(2027, 0, 2 + i * 7));
+      const date = `${t.getUTCFullYear()}-${pad(t.getUTCMonth() + 1)}-${pad(t.getUTCDate())}`;
+      const dl = `sat, ${MON[t.getUTCMonth()]} ${t.getUTCDate()}`;
+      classes.push({ date, time: "10:00", dateLabel: dl, timeLabel: "10:00 am", spotsLeft: i === 1 ? 0 : 6 - (i % 4) });
+      classes.push({ date, time: "11:00", dateLabel: dl, timeLabel: "11:00 am", spotsLeft: 6 - (i % 3) });
+    }
+    const avail = {
+      classes, capacity: 6, location: "blnd studio · newton highlands",
+      packages: { single: { label: "single class", classes: 1, price: 30 }, pack: { label: "4-class pack", classes: 4, price: 100 } }
+    };
+    if (path.startsWith("/api/availability")) return Promise.resolve(avail);
+    if (path.startsWith("/api/checkout")) {
+      const b = JSON.parse(opts.body);
+      sessionStorage.setItem("demo-booking", JSON.stringify(b));
+      return Promise.resolve({ url: location.pathname + "?demo=1&booked=cs_demo#weekly-class" });
+    }
+    if (path.startsWith("/api/booking")) {
+      const b = JSON.parse(sessionStorage.getItem("demo-booking") || "{}");
+      const lab = (s) => { const c = classes.find((x) => x.date === s.date && x.time === s.time); return c ? `${c.dateLabel} · ${c.timeLabel}` : ""; };
+      return Promise.resolve({
+        status: "confirmed", package: avail.packages[b.package || "single"].label,
+        amount: "$" + avail.packages[b.package || "single"].price, name: b.name || "princess",
+        email: b.email || "you@example.com", classes: (b.slots || []).map(lab), location: avail.location
+      });
+    }
+    return Promise.resolve({ ok: true });
+  }
 
   // ---------- calendar ----------
-  const cal = document.getElementById("class-cal");
-  const calTitle = document.getElementById("cal-title");
-  const calPrev = document.getElementById("cal-prev");
-  const calNext = document.getElementById("cal-next");
-  const timesBox = document.getElementById("class-times");
-  const timesHint = document.getElementById("times-hint");
-
-  const monthsWithClasses = [...new Set(dates.map((k) => k.slice(0, 7)))];
-  let monthIdx = 0;
+  function saturdays() {
+    return [...new Set(data.classes.map((c) => c.date))];
+  }
+  function months() {
+    return [...new Set(saturdays().map((d) => d.slice(0, 7)))];
+  }
 
   function renderCalendar() {
     cal.innerHTML = "";
-    if (!monthsWithClasses.length) {
+    const ms = months();
+    if (!ms.length) {
       calTitle.textContent = "no classes open right now";
       calPrev.disabled = calNext.disabled = true;
       return;
     }
-    const [y, m] = monthsWithClasses[monthIdx].split("-").map(Number);
+    monthIdx = Math.min(monthIdx, ms.length - 1);
+    const [y, m] = ms[monthIdx].split("-").map(Number);
     calTitle.textContent = `${MONTHS[m - 1]} ${y}`;
     calPrev.disabled = monthIdx === 0;
-    calNext.disabled = monthIdx === monthsWithClasses.length - 1;
+    calNext.disabled = monthIdx === ms.length - 1;
 
     ["s", "m", "t", "w", "t", "f", "s"].forEach((d, i) => {
       const h = document.createElement("span");
@@ -119,223 +109,264 @@ const CLASS_CONFIG = {
       h.setAttribute("aria-hidden", "true");
       cal.appendChild(h);
     });
-
     const firstDow = new Date(Date.UTC(y, m - 1, 1)).getUTCDay();
-    const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const daysIn = new Date(Date.UTC(y, m, 0)).getUTCDate();
     for (let i = 0; i < firstDow; i++) cal.appendChild(document.createElement("span"));
 
-    for (let d = 1; d <= daysInMonth; d++) {
-      const k = toKey(y, m, d);
-      if (dates.includes(k)) {
-        const b = document.createElement("button");
-        b.type = "button";
-        b.className = "cal-day is-open" + (state.date === k ? " is-selected" : "");
-        b.textContent = d;
-        b.setAttribute("aria-pressed", String(state.date === k));
-        b.setAttribute("aria-label", `saturday, ${MONTHS[m - 1]} ${d}`);
-        b.addEventListener("click", () => selectDate(k));
-        cal.appendChild(b);
-      } else {
+    const sats = new Set(saturdays());
+    for (let d = 1; d <= daysIn; d++) {
+      const date = `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+      if (!sats.has(date)) {
         const s = document.createElement("span");
         s.className = "cal-day";
         s.textContent = d;
         s.setAttribute("aria-hidden", "true");
         cal.appendChild(s);
+        continue;
       }
-    }
-  }
-
-  calPrev.addEventListener("click", () => { if (monthIdx > 0) { monthIdx--; renderCalendar(); } });
-  calNext.addEventListener("click", () => { if (monthIdx < monthsWithClasses.length - 1) { monthIdx++; renderCalendar(); } });
-
-  function selectDate(k) {
-    state.date = k;
-    const open = openTimes(k);
-    if (state.time && !open.some((t) => t.value === state.time)) state.time = null;
-    renderCalendar();
-    renderTimes();
-    clearError("date");
-    updateSummary();
-  }
-
-  function renderTimes() {
-    timesBox.innerHTML = "";
-    if (!state.date) {
-      timesHint.textContent = "pick a saturday first ↑";
-      return;
-    }
-    timesHint.textContent = shortDate(state.date) + " · " + CLASS_CONFIG.location;
-    const open = openTimes(state.date);
-    CLASS_CONFIG.times.forEach((t) => {
+      const dayClasses = data.classes.filter((c) => c.date === date);
+      const full = dayClasses.every((c) => c.spotsLeft <= 0);
+      const chosen = state.slots.some((s) => s.date === date);
       const b = document.createElement("button");
       b.type = "button";
-      b.className = "chip" + (state.time === t.value ? " is-selected" : "");
-      b.textContent = t.label;
-      b.setAttribute("aria-pressed", String(state.time === t.value));
-      if (!open.some((o) => o.value === t.value)) {
-        b.disabled = true;
-        b.title = "this class has already started";
-      }
-      b.addEventListener("click", () => {
-        state.time = t.value;
-        renderTimes();
-        clearError("time");
-        updateSummary();
-      });
+      b.className = "cal-day is-open" + (state.day === date ? " is-selected" : "") +
+        (chosen ? " is-chosen" : "") + (full ? " is-full" : "");
+      b.textContent = d;
+      b.setAttribute("aria-pressed", String(state.day === date));
+      b.setAttribute("aria-label", `saturday, ${MONTHS[m - 1]} ${d}${full ? " (full)" : ""}${chosen ? " (picked)" : ""}`);
+      b.addEventListener("click", () => { state.day = date; render(); });
+      cal.appendChild(b);
+    }
+  }
+
+  calPrev.addEventListener("click", () => { monthIdx--; renderCalendar(); });
+  calNext.addEventListener("click", () => { monthIdx++; renderCalendar(); });
+
+  // ---------- times for the selected saturday ----------
+  function renderTimes() {
+    timesBox.innerHTML = "";
+    if (!state.day) {
+      timesHint.textContent = data && data.classes.length ? "tap a saturday to see times" : "";
+      return;
+    }
+    const dayClasses = data.classes.filter((c) => c.date === state.day);
+    timesHint.textContent = `${dayClasses[0].dateLabel} · ${data.location}`;
+    dayClasses.forEach((c) => {
+      const on = state.slots.some((s) => key(s) === key(c));
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "chip time-chip" + (on ? " is-selected" : "");
+      b.setAttribute("aria-pressed", String(on));
+      const t = document.createElement("span");
+      t.textContent = c.timeLabel;
+      const sp = document.createElement("small");
+      sp.textContent = c.spotsLeft <= 0 ? "full" : c.spotsLeft === 1 ? "1 spot left" : `${c.spotsLeft} spots left`;
+      b.append(t, sp);
+      if (c.spotsLeft <= 0 && !on) b.disabled = true;
+      b.addEventListener("click", () => toggleSlot(c));
       timesBox.appendChild(b);
     });
   }
 
-  // ---------- packages ----------
-  form.querySelectorAll('input[name="package"]').forEach((r) => {
-    r.addEventListener("change", () => {
-      state.pkg = r.value;
-      clearError("package");
-      updateSummary();
-    });
-  });
+  function toggleSlot(c) {
+    clearErr("slots");
+    const i = state.slots.findIndex((s) => key(s) === key(c));
+    if (i >= 0) {
+      state.slots.splice(i, 1);
+    } else if (needed() === 1) {
+      state.slots = [{ date: c.date, time: c.time }];
+    } else if (state.slots.length >= needed()) {
+      showErr("slots", `you've picked all ${needed()} — tap one below to swap it out`);
+      return;
+    } else {
+      state.slots.push({ date: c.date, time: c.time });
+      state.slots.sort((a, b) => key(a).localeCompare(key(b)));
+      // after picking, hop to the next saturday so picking 4 is quick
+      if (state.slots.length < needed()) {
+        const next = saturdays().find((d) => d > c.date && !state.slots.some((s) => s.date === d) &&
+          data.classes.some((x) => x.date === d && x.spotsLeft > 0));
+        if (next) {
+          state.day = next;
+          monthIdx = months().indexOf(next.slice(0, 7));
+        }
+      }
+    }
+    render();
+  }
 
-  // ---------- summary ----------
-  const summary = document.getElementById("class-summary");
-  const timeLabel = (v) => (CLASS_CONFIG.times.find((t) => t.value === v) || {}).label || v;
+  // ---------- picked list + summary ----------
+  function renderPicked() {
+    const n = needed();
+    pickTitle.textContent = state.pkg === "pack" ? `pick your ${n} classes` : "pick your class";
+    if (!state.slots.length) {
+      picked.hidden = true;
+    } else {
+      picked.hidden = false;
+      pickedHead.textContent = n > 1 ? `your classes · ${state.slots.length} of ${n}` : "your class";
+      pickedList.innerHTML = "";
+      state.slots.forEach((s) => {
+        const li = document.createElement("li");
+        const span = document.createElement("span");
+        span.textContent = label(s);
+        const x = document.createElement("button");
+        x.type = "button";
+        x.className = "picked-x";
+        x.textContent = "✕";
+        x.setAttribute("aria-label", `remove ${label(s)}`);
+        x.addEventListener("click", () => {
+          state.slots = state.slots.filter((o) => key(o) !== key(s));
+          clearErr("slots");
+          render();
+        });
+        li.append(span, x);
+        pickedList.appendChild(li);
+      });
+      for (let i = state.slots.length; i < n; i++) {
+        const li = document.createElement("li");
+        li.className = "is-empty";
+        li.textContent = `class ${i + 1} — pick a saturday & time above`;
+        pickedList.appendChild(li);
+      }
+    }
 
-  function updateSummary() {
-    if (!state.date || !state.time || !state.pkg) {
+    if (!state.pkg || state.slots.length !== n) {
       summary.hidden = true;
       return;
     }
-    const p = CLASS_CONFIG.packages[state.pkg];
+    const p = data.packages[state.pkg];
     summary.hidden = false;
     summary.innerHTML = "";
     const line = document.createElement("span");
-    line.textContent = `${shortDate(state.date)} · ${timeLabel(state.time)} · ${p.label}`;
+    line.textContent = n > 1 ? `${p.label} · ${n} classes` : `${p.label} · ${label(state.slots[0])}`;
     const due = document.createElement("strong");
-    due.textContent = p.price ? `$${p.price} via zelle` : "nothing to pay today";
+    due.textContent = `$${p.price} today`;
     summary.append(line, due);
   }
 
-  // ---------- validation for the custom pickers ----------
-  function showError(which, text) {
-    const el = document.getElementById(`err-${which}`);
-    el.textContent = text;
-    el.hidden = false;
-  }
-  function clearError(which) {
-    const el = document.getElementById(`err-${which}`);
-    el.textContent = "";
-    el.hidden = true;
+  function render() {
+    renderCalendar();
+    renderTimes();
+    renderPicked();
   }
 
-  // ---------- submit ----------
-  const submitBtn = document.getElementById("class-submit");
-  const formError = document.getElementById("class-form-error");
-  const done = document.getElementById("class-done");
+  // ---------- package ----------
+  form.querySelectorAll('input[name="package"]').forEach((r) => {
+    r.addEventListener("change", () => {
+      state.pkg = r.value;
+      clearErr("package");
+      clearErr("slots");
+      if (state.slots.length > needed()) state.slots = state.slots.slice(0, needed());
+      render();
+    });
+  });
 
+  // ---------- errors ----------
+  function showErr(which, text) { const el = $(`err-${which}`); el.textContent = text; el.hidden = false; }
+  function clearErr(which) { const el = $(`err-${which}`); el.textContent = ""; el.hidden = true; }
+  function showBanner(text) { banner.textContent = text; banner.hidden = !text; }
+
+  // ---------- submit → stripe ----------
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     formError.hidden = true;
+    if (!data) return;
 
     let firstBad = null;
-    if (!state.date) { showError("date", "pick a saturday, princess"); firstBad = firstBad || cal; }
-    if (!state.time) { showError("time", "pick a class time"); firstBad = firstBad || timesBox; }
-    if (!state.pkg) { showError("package", "choose how you're paying"); firstBad = firstBad || document.getElementById("pkg-fieldset"); }
-    if (firstBad) {
-      firstBad.scrollIntoView({ behavior: "smooth", block: "center" });
-      return;
+    if (!state.pkg) { showErr("package", "choose single class or 4-class pack"); firstBad = $("pkg-fieldset"); }
+    else if (state.slots.length !== needed()) {
+      const left = needed() - state.slots.length;
+      showErr("slots", needed() > 1 ? `pick ${left} more class${left > 1 ? "es" : ""} for your pack` : "pick a saturday and time");
+      firstBad = cal;
     }
+    if (firstBad) { firstBad.scrollIntoView({ behavior: "smooth", block: "center" }); return; }
     if (!form.reportValidity()) return;
 
-    const p = CLASS_CONFIG.packages[state.pkg];
-    const name = form.elements["name"].value.trim();
-    const memo = `${shortDate(state.date).replace("sat, ", "")} ${timeLabel(state.time).replace(":00", "")} – ${name}`;
-
-    const payload = {
-      _subject: `👑 class booking — ${shortDate(state.date)} · ${timeLabel(state.time)} — ${name}`,
-      _template: "table",
-      _captcha: "false",
-      _honey: form.elements["_honey"].value,
-      "class": `${CLASS_CONFIG.className} · ${shortDate(state.date)} · ${timeLabel(state.time)} · ${CLASS_CONFIG.location}`,
-      "package": p.label,
-      "amount due": p.price ? `$${p.price} (zelle — check for memo "${memo}")` : "$0 — using a 4-pack credit (check their pack!)",
-      "name": name,
-      "email": form.elements["email"].value.trim(),
-      "phone": form.elements["phone"].value.trim() || "—",
-      "anything i should know": form.elements["notes"].value.trim() || "—",
-      "terms & waiver accepted": "yes"
-    };
-
     submitBtn.disabled = true;
-    submitBtn.textContent = "reserving…";
+    submitBtn.textContent = "opening secure checkout…";
     try {
-      const res = await fetch(CLASS_CONFIG.formEndpoint, {
+      const res = await api("/api/checkout", {
         method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify(payload)
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          package: state.pkg,
+          slots: state.slots,
+          name: form.elements["name"].value.trim(),
+          email: form.elements["email"].value.trim(),
+          phone: form.elements["phone"].value.trim(),
+          notes: form.elements["notes"].value.trim(),
+          returnUrl: location.origin + location.pathname
+        })
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || String(data.success) === "false") throw new Error(data.message || "send failed");
-      showDone(p, memo);
+      location.href = res.url;
     } catch (err) {
+      formError.textContent = err.message + (err.body && err.body.detail ? ` (${err.body.detail})` : "");
       formError.hidden = false;
       submitBtn.disabled = false;
-      submitBtn.textContent = "reserve my spot ✨";
+      submitBtn.textContent = "continue to payment →";
+      if (err.body && err.body.full) await load(); // refresh spots
     }
   });
 
-  // ---------- after booking: zelle instructions ----------
-  function showDone(p, memo) {
-    document.getElementById("done-class").textContent =
-      `${shortDate(state.date)} · ${timeLabel(state.time)} · ${CLASS_CONFIG.location}`;
-    const payBox = document.getElementById("done-pay");
-    const freeBox = document.getElementById("done-free");
-    if (p.price) {
-      document.getElementById("pay-amount").textContent = `$${p.price}`;
-      document.getElementById("pay-to").textContent = CLASS_CONFIG.zelle.display;
-      document.getElementById("pay-memo").textContent = memo;
-      document.getElementById("copy-to").dataset.copy = CLASS_CONFIG.zelle.copy;
-      document.getElementById("copy-memo").dataset.copy = memo;
-      document.getElementById("done-pack-note").hidden = state.pkg !== "pack";
-      payBox.hidden = false;
-      freeBox.hidden = true;
-    } else {
-      payBox.hidden = true;
-      freeBox.hidden = false;
-    }
+  // ---------- coming back from stripe ----------
+  async function showBooked(sessionId) {
     form.hidden = true;
     done.hidden = false;
+    $("done-title").textContent = "checking your payment…";
+    try {
+      let b = await api(`/api/booking?session_id=${encodeURIComponent(sessionId)}`);
+      // stripe can take a moment to mark it paid
+      for (let i = 0; i < 4 && b.status === "pending"; i++) {
+        await new Promise((r) => setTimeout(r, 1500));
+        b = await api(`/api/booking?session_id=${encodeURIComponent(sessionId)}`);
+      }
+      if (b.status !== "confirmed") throw new Error("not confirmed");
+      $("done-title").textContent = `you're booked, ${b.name.split(" ")[0].toLowerCase()}!`;
+      $("done-sub").textContent = `${b.package} · ${b.amount} paid — your receipt is on its way to ${b.email}.`;
+      const ul = $("done-classes");
+      ul.innerHTML = "";
+      b.classes.forEach((c) => { const li = document.createElement("li"); li.textContent = c; ul.appendChild(li); });
+      $("done-where").textContent = `📍 ${b.location} — see you there, pilates princess 💜`;
+    } catch (err) {
+      $("done-title").textContent = "almost there…";
+      $("done-sub").textContent = "we couldn't confirm your payment just yet. if you were charged, you're booked — " +
+        "your receipt will arrive by email. questions? justapilatesprincess@gmail.com";
+    }
     done.scrollIntoView({ behavior: "smooth", block: "start" });
-    done.querySelector("h3").focus();
+    $("done-title").focus();
   }
 
-  done.addEventListener("click", (e) => {
-    const btn = e.target.closest("[data-copy]");
-    if (!btn) return;
-    const text = btn.dataset.copy;
-    const flash = () => {
-      const old = btn.textContent;
-      btn.textContent = "copied ✓";
-      setTimeout(() => { btn.textContent = old; }, 1600);
-    };
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(text).then(flash, () => {});
+  // ---------- load ----------
+  async function load() {
+    try {
+      data = await api("/api/availability");
+      if (state.day && !data.classes.some((c) => c.date === state.day)) state.day = null;
+      state.slots = state.slots.filter((s) => { const c = classOf(s); return c && c.spotsLeft > 0; });
+      // open on the first saturday that still has room, so times show right away
+      if (!state.day) {
+        const first = data.classes.find((c) => c.spotsLeft > 0);
+        if (first) { state.day = first.date; monthIdx = months().indexOf(first.date.slice(0, 7)); }
+      }
+      if (!data.classes.length) timesHint.textContent = "new classes are posted soon — check back, princess 👑";
+      render();
+    } catch (err) {
+      calTitle.textContent = "classes couldn't load";
+      timesHint.innerHTML = 'refresh to try again, or email <a href="mailto:justapilatesprincess@gmail.com">justapilatesprincess@gmail.com</a> to book.';
+      submitBtn.disabled = true;
     }
-  });
+  }
 
-  document.getElementById("book-another").addEventListener("click", () => {
-    state.date = state.time = null;
-    // keep name/email/phone so booking the next one is quick
-    form.querySelectorAll('input[name="package"]').forEach((r) => { r.checked = false; });
-    state.pkg = null;
-    submitBtn.disabled = false;
-    submitBtn.textContent = "reserve my spot ✨";
-    renderCalendar();
-    renderTimes();
-    updateSummary();
-    done.hidden = true;
-    form.hidden = false;
-    form.scrollIntoView({ behavior: "smooth", block: "start" });
-  });
+  (async function start() {
+    const booked = params.get("booked");
+    const canceled = params.get("canceled");
+    // tidy the url so a refresh doesn't repeat any of this
+    if (booked || canceled) history.replaceState(null, "", location.pathname + (DEMO && BOOKING_API ? "?demo=1" : "") + "#weekly-class");
 
-  renderCalendar();
-  renderTimes();
+    if (booked) await showBooked(booked);
+    if (canceled) {
+      try { await api("/api/release", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ booking_id: canceled }) }); } catch { /* the 10-minute cleanup will catch it */ }
+      showBanner("no worries — checkout was canceled and you weren't charged. pick again whenever you're ready.");
+    }
+    if (DEMO) showBanner((banner.textContent ? banner.textContent + " " : "") + "✨ preview mode — no real bookings or payments.");
+    await load();
+  })();
 })();
