@@ -29,6 +29,7 @@ const BOOKING_API = "";
 
   // ---------- state ----------
   let data = null;               // availability from the server
+  let demoBooking = null;
   let monthIdx = 0;
   const state = { pkg: null, day: null, slots: [] }; // slots: [{date, time}]
 
@@ -64,12 +65,11 @@ const BOOKING_API = "";
     };
     if (path.startsWith("/api/availability")) return Promise.resolve(avail);
     if (path.startsWith("/api/checkout")) {
-      const b = JSON.parse(opts.body);
-      sessionStorage.setItem("demo-booking", JSON.stringify(b));
-      return Promise.resolve({ url: location.pathname + "?demo=1&booked=cs_demo#weekly-class" });
+      demoBooking = JSON.parse(opts.body);
+      return Promise.resolve({ url: null });
     }
     if (path.startsWith("/api/booking")) {
-      const b = JSON.parse(sessionStorage.getItem("demo-booking") || "{}");
+      const b = demoBooking || {};
       const lab = (s) => { const c = classes.find((x) => x.date === s.date && x.time === s.time); return c ? `${c.dateLabel} · ${c.timeLabel}` : ""; };
       return Promise.resolve({
         status: "confirmed", package: avail.packages[b.package || "single"].label,
@@ -297,6 +297,7 @@ const BOOKING_API = "";
           returnUrl: location.origin + location.pathname
         })
       });
+      if (DEMO) { await showBooked("cs_demo"); return; }
       location.href = res.url;
     } catch (err) {
       formError.textContent = err.message + (err.body && err.body.detail ? ` (${err.body.detail})` : "");
@@ -334,6 +335,17 @@ const BOOKING_API = "";
     done.scrollIntoView({ behavior: "smooth", block: "start" });
     $("done-title").focus();
   }
+
+  $("book-another").addEventListener("click", async (e) => {
+    e.preventDefault();
+    state.slots = [];
+    submitBtn.disabled = false;
+    submitBtn.textContent = "continue to payment →";
+    done.hidden = true;
+    form.hidden = false;
+    await load();
+    form.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
 
   // ---------- load ----------
   async function load() {
