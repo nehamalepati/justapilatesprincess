@@ -308,7 +308,7 @@ async function checkout(request, env) {
       },
       metadata: { booking_id: id, classes: when.slice(0, 480) },
       custom_text: {
-        submit: { message: `your spot${slots.length > 1 ? "s are" : " is"} held for ${CONFIG.holdMinutes} minutes while you check out 👑` }
+        submit: { message: `all class bookings are final and non-refundable. your spot${slots.length > 1 ? "s are" : " is"} held for ${CONFIG.holdMinutes} minutes while you check out 👑` }
       },
       success_url: `${back}?booked={CHECKOUT_SESSION_ID}#weekly-class`,
       cancel_url: `${back}?canceled=${id}#weekly-class`
