@@ -11,6 +11,7 @@
  */
 import { DurableObject } from "cloudflare:workers";
 import { CONFIG } from "./config.js";
+import { sendConfirmation } from "./email.js";
 
 // ---------------------------------------------------------------- schedule
 
@@ -86,6 +87,26 @@ export class Ledger extends DurableObject {
       CREATE INDEX IF NOT EXISTS slots_by_class ON booking_slots(date, time);
       CREATE INDEX IF NOT EXISTS bookings_by_session ON bookings(session_id);
     `);
+    // emailed_at: when the thank-you email went out (0 = booked before emails existed)
+    const cols = this.sql.exec(`PRAGMA table_info(bookings)`).toArray().map((c) => c.name);
+    if (!cols.includes("emailed_at")) {
+      this.sql.exec(`ALTER TABLE bookings ADD COLUMN emailed_at INTEGER`);
+      this.sql.exec(`UPDATE bookings SET emailed_at = 0 WHERE status = 'confirmed'`);
+    }
+  }
+
+  /** claim a confirmed booking's thank-you email so it's only sent once */
+  claimEmail(id) {
+    const t = Date.now();
+    this.sql.exec(`UPDATE bookings SET emailed_at = ? WHERE id = ? AND status = 'confirmed' AND emailed_at IS NULL`, t, id);
+    const b = this.get(id);
+    return b && b.status === "confirmed" && b.emailed_at === t ? b : null;
+  }
+  unclaimEmail(id) { this.sql.exec(`UPDATE bookings SET emailed_at = NULL WHERE id = ?`, id); }
+  /** paid bookings from the last 3 days whose email hasn't gone out */
+  unemailed() {
+    return this.sql.exec(`SELECT id FROM bookings WHERE status = 'confirmed' AND emailed_at IS NULL AND updated_at > ? LIMIT 20`,
+      Date.now() - 3 * 24 * 3600 * 1000).toArray();
   }
 
   counts() {
@@ -211,6 +232,24 @@ async function settle(env, bookingId, sessionId) {
   if (isPaid(s)) return L.confirm(bookingId);
   if (s.status === "expired") return L.release(bookingId);
   return L.get(bookingId);
+}
+
+/** send the thank-you email for a booking, once */
+async function thankYou(env, id) {
+  if (!env.RESEND_API_KEY) return;
+  const L = ledger(env);
+  const b = await L.claimEmail(id);
+  if (!b) return;
+  try {
+    const ok = await sendConfirmation(env, b, {
+      packageLabel: CONFIG.packages[b.package].label,
+      timeLabel
+    });
+    if (!ok) await L.unclaimEmail(id);   // the 10-minute check tries again
+  } catch (err) {
+    console.error("thank-you email failed", id, err.message);
+    await L.unclaimEmail(id);
+  }
 }
 
 // ---------------------------------------------------------------- http helpers
@@ -343,7 +382,7 @@ async function checkout(request, env) {
   }
 }
 
-async function bookingStatus(url, env) {
+async function bookingStatus(url, env, ctx) {
   const sessionId = url.searchParams.get("session_id") || "";
   if (!/^cs_[A-Za-z0-9_]+$/.test(sessionId)) return json({ error: "bad session" }, 400);
   let s;
@@ -351,6 +390,7 @@ async function bookingStatus(url, env) {
   const id = s.metadata && s.metadata.booking_id;
   if (!id) return json({ error: "not found" }, 404);
   const b = isPaid(s) ? await ledger(env).confirm(id) : await ledger(env).get(id);
+  if (b && b.status === "confirmed") ctx.waitUntil(thankYou(env, id));
   return json(publicBooking(b));
 }
 
@@ -475,7 +515,7 @@ async function adminMove(request, env) {
 // ---------------------------------------------------------------- entry
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const { pathname } = url;
     try {
@@ -483,7 +523,7 @@ export default {
 
       if (pathname === "/api/availability" && request.method === "GET") return await availability(env);
       if (pathname === "/api/checkout" && request.method === "POST") return await checkout(request, env);
-      if (pathname === "/api/booking" && request.method === "GET") return await bookingStatus(url, env);
+      if (pathname === "/api/booking" && request.method === "GET") return await bookingStatus(url, env, ctx);
       if (pathname === "/api/release" && request.method === "POST") return await releaseHold(request, env);
 
       if (pathname === "/admin" || pathname === "/admin/remove" || pathname === "/admin/move") {
@@ -519,5 +559,7 @@ export default {
         console.error("settle failed", b.id, err.message);
       }
     }
+    // send any thank-you emails that haven't gone out yet
+    for (const b of await L.unemailed()) await thankYou(env, b.id);
   }
 };

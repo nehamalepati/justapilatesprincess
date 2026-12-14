@@ -1,6 +1,6 @@
 # deploys the booking server (worker/) to cloudflare whenever it changes.
 # needs these repo secrets: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID,
-# STRIPE_SECRET_KEY, ADMIN_PASSWORD
+# STRIPE_SECRET_KEY, ADMIN_PASSWORD (and RESEND_API_KEY for thank-you emails)
 # after changing a secret (like switching Stripe to the live key), redeploy:
 # Actions → deploy booking server → Run workflow
 name: deploy booking server
@@ -14,6 +14,8 @@ on:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    env:
+      HAS_RESEND_KEY: ${{ secrets.RESEND_API_KEY != '' }}
     steps:
       - uses: actions/checkout@v4
       - name: deploy to cloudflare
@@ -29,3 +31,11 @@ jobs:
         env:
           STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
           ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+      - name: thank-you email key (only once RESEND_API_KEY is added)
+        if: env.HAS_RESEND_KEY == 'true'
+        working-directory: worker
+        run: echo "$RESEND_API_KEY" | npx --yes wrangler@4.173.1 secret put RESEND_API_KEY
+        env:
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
