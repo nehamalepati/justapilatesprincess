@@ -126,7 +126,7 @@ document.querySelectorAll("form").forEach((form) => {
     if (el.type === "checkbox") return MESSAGES.checkbox;
     if (el.tagName === "SELECT") return MESSAGES.select;
     if (el.tagName === "TEXTAREA") return MESSAGES.textarea;
-    if (el.type === "email" && el.value) return "that doesn't look like an email — double-check?";
+    if (el.type === "email" && el.value) return "that doesn't look like an email. double-check?";
     if (el.type === "email") return MESSAGES.email;
     return MESSAGES.text;
   }
@@ -195,10 +195,10 @@ if (codeInput) {
     }
     if (DISCOUNT_CODES[raw]) {
       codeInput.value = raw;
-      codeMsg.textContent = "✨ code applied — " + DISCOUNT_CODES[raw];
+      codeMsg.textContent = "✨ code applied: " + DISCOUNT_CODES[raw];
       codeMsg.className = "code-msg ok";
     } else {
-      codeMsg.textContent = "hmm, that code isn't working — double-check the spelling?";
+      codeMsg.textContent = "hmm, that code isn't working. double-check the spelling?";
       codeMsg.className = "code-msg err";
     }
   }
@@ -221,9 +221,9 @@ if (codeInput) {
 
   const COMING_SOON_COPY = {
     "exercise library":
-      "the exercise library is almost ready — sign up for my mailing list and i'll tell you the moment it opens 👑",
+      "the exercise library is almost ready. sign up for my mailing list and i'll tell you the moment it opens 👑",
     "merch":
-      "the merch is still being lovingly made — sign up for my mailing list and you'll be the first to know when it drops 👑"
+      "the merch is still being lovingly made. sign up for my mailing list and you'll be the first to know when it drops 👑"
   };
 
   let csBackdrop = null;
@@ -259,7 +259,7 @@ if (codeInput) {
     csLastFocused = document.activeElement;
     csBackdrop.querySelector("#coming-soon-what").textContent = what;
     csBackdrop.querySelector("#coming-soon-msg").textContent =
-      COMING_SOON_COPY[what] || "this corner of the site is almost ready — check back soon, princess. 👑";
+      COMING_SOON_COPY[what] || "this corner of the site is almost ready. check back soon, princess. 👑";
     csBackdrop.classList.add("open");
     document.body.style.overflow = "hidden";
     csBackdrop.querySelector("#coming-soon-close").focus();
@@ -356,9 +356,9 @@ if (grid && typeof EXERCISES !== "undefined") {
 
     const videoSlot = document.getElementById("modal-video");
     if (ex.videoId) {
-      videoSlot.innerHTML = `<iframe src="https://www.youtube.com/embed/${ex.videoId}" title="${ex.name} — video demo" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>`;
+      videoSlot.innerHTML = `<iframe src="https://www.youtube.com/embed/${ex.videoId}" title="${ex.name} video demo" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>`;
     } else {
-      videoSlot.innerHTML = `<span><img class="slot-logo" src="images/logo.jpg" alt="" onerror="this.remove()">🎥 video demo coming soon —<br>the written steps below have you covered for now.</span>`;
+      videoSlot.innerHTML = `<span><img class="slot-logo" src="images/logo.jpg" alt="" onerror="this.remove()">🎥 video demo coming soon.<br>the written steps below have you covered for now.</span>`;
     }
 
     const steps = document.getElementById("modal-steps");
