@@ -176,7 +176,7 @@ const BOOKING_API = "https://justapilatesprincess-booking.justapilatesprincess.w
     } else if (needed() === 1) {
       state.slots = [{ date: c.date, time: c.time }];
     } else if (state.slots.length >= needed()) {
-      showErr("slots", `you've picked all ${needed()} — tap one below to swap it out`);
+      showErr("slots", `you've picked all ${needed()}. tap ✕ on one below to swap it out`);
       return;
     } else {
       state.slots.push({ date: c.date, time: c.time });
@@ -224,7 +224,7 @@ const BOOKING_API = "https://justapilatesprincess-booking.justapilatesprincess.w
       for (let i = state.slots.length; i < n; i++) {
         const li = document.createElement("li");
         li.className = "is-empty";
-        li.textContent = `class ${i + 1} — pick a saturday & time above`;
+        li.textContent = `class ${i + 1}: pick a saturday & time above`;
         pickedList.appendChild(li);
       }
     }
@@ -322,14 +322,14 @@ const BOOKING_API = "https://justapilatesprincess-booking.justapilatesprincess.w
       }
       if (b.status !== "confirmed") throw new Error("not confirmed");
       $("done-title").textContent = `you're booked, ${b.name.split(" ")[0].toLowerCase()}!`;
-      $("done-sub").textContent = `${b.package} · ${b.amount} paid — your receipt is on its way to ${b.email}.`;
+      $("done-sub").textContent = `${b.package} · ${b.amount} paid. your receipt is on its way to ${b.email}.`;
       const ul = $("done-classes");
       ul.innerHTML = "";
       b.classes.forEach((c) => { const li = document.createElement("li"); li.textContent = c; ul.appendChild(li); });
-      $("done-where").textContent = `📍 ${b.location} — see you there, pilates princess 💜`;
+      $("done-where").textContent = `📍 ${b.location}. see you there, pilates princess 💜`;
     } catch (err) {
       $("done-title").textContent = "almost there…";
-      $("done-sub").textContent = "we couldn't confirm your payment just yet. if you were charged, you're booked — " +
+      $("done-sub").textContent = "we couldn't confirm your payment just yet. if you were charged, you're booked, and " +
         "your receipt will arrive by email. questions? justapilatesprincess@gmail.com";
     }
     done.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -358,7 +358,7 @@ const BOOKING_API = "https://justapilatesprincess-booking.justapilatesprincess.w
         const first = data.classes.find((c) => c.spotsLeft > 0);
         if (first) { state.day = first.date; monthIdx = months().indexOf(first.date.slice(0, 7)); }
       }
-      if (!data.classes.length) timesHint.textContent = "new classes are posted soon — check back, princess 👑";
+      if (!data.classes.length) timesHint.textContent = "new classes are posted soon. check back, princess 👑";
       render();
     } catch (err) {
       calTitle.textContent = "classes couldn't load";
@@ -376,9 +376,9 @@ const BOOKING_API = "https://justapilatesprincess-booking.justapilatesprincess.w
     if (booked) await showBooked(booked);
     if (canceled) {
       try { await api("/api/release", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ booking_id: canceled }) }); } catch { /* the 10-minute cleanup will catch it */ }
-      showBanner("no worries — checkout was canceled and you weren't charged. pick again whenever you're ready.");
+      showBanner("no worries, checkout was canceled and you weren't charged. pick again whenever you're ready.");
     }
-    if (DEMO) showBanner((banner.textContent ? banner.textContent + " " : "") + "✨ preview mode — no real bookings or payments.");
+    if (DEMO) showBanner((banner.textContent ? banner.textContent + " " : "") + "✨ preview mode: no real bookings or payments.");
     await load();
   })();
 })();

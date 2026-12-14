@@ -260,7 +260,7 @@ async function checkout(request, env) {
   const slots = [];
   for (const s of Array.isArray(body.slots) ? body.slots : []) {
     const key = `${s && s.date} ${s && s.time}`;
-    if (!open.has(key)) return json({ error: "one of those classes isn't open for booking anymore — refresh and pick again" }, 409);
+    if (!open.has(key)) return json({ error: "one of those classes isn't open for booking anymore. refresh and pick again" }, 409);
     if (seen.has(key)) continue;
     seen.add(key);
     slots.push({ date: s.date, time: s.time });
@@ -275,7 +275,7 @@ async function checkout(request, env) {
   const L = ledger(env);
   const held = await L.hold({ id, pkg, slots, name, email, phone, notes, amountCents: p.priceCents });
   if (!held.ok) {
-    return json({ error: `sorry — ${held.full.map(slotLabel).join(" and ")} just filled up. pick another?`, full: held.full }, 409);
+    return json({ error: `sorry, ${held.full.map(slotLabel).join(" and ")} just filled up. pick another?`, full: held.full }, 409);
   }
 
   // where stripe sends them back (defaults to the live site)
@@ -298,11 +298,11 @@ async function checkout(request, env) {
         price_data: {
           currency: "usd",
           unit_amount: p.priceCents,
-          product_data: { name: `just a weekly class — ${p.label}`, description: `${what} · ${when}` }
+          product_data: { name: `just a weekly class: ${p.label}`, description: `${what} · ${when}` }
         }
       }],
       payment_intent_data: {
-        description: `just a weekly class — ${p.label}: ${when}`,
+        description: `just a weekly class, ${p.label}: ${when}`,
         receipt_email: email,
         metadata: { booking_id: id }
       },
@@ -321,7 +321,7 @@ async function checkout(request, env) {
     // in stripe test mode, show the real reason (helps while setting up)
     const testMode = /^(sk|rk)_test_/.test(env.STRIPE_SECRET_KEY || "");
     return json({
-      error: "payment page didn't load — please try again in a minute",
+      error: "payment page didn't load. please try again in a minute",
       ...(testMode ? { detail: err.message } : {})
     }, 502);
   }
@@ -393,7 +393,7 @@ async function adminPage(env) {
   }).join("");
 
   return new Response(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>class roster — just a pilates princess</title><style>
+<title>class roster · just a pilates princess</title><style>
 body{font-family:Karla,Helvetica,Arial,sans-serif;background:#f2ecf9;color:#33224b;margin:0;padding:1.5rem;max-width:760px;margin-inline:auto}
 h1{font-family:Georgia,serif;font-weight:600}h2{font-family:Georgia,serif;font-size:1.25rem;margin:0 0 .6rem}h2 small{font-family:Karla,sans-serif;font-size:.85rem;color:#c98b2d;margin-left:.4rem}
 section{background:#fdfcfe;border-radius:14px;padding:1rem 1.2rem;margin-bottom:1rem;box-shadow:0 6px 18px rgba(51,34,75,.08)}
@@ -440,7 +440,7 @@ export default {
       return json({ error: "not found" }, 404);
     } catch (err) {
       console.error(err);
-      return json({ error: "something went wrong — please try again" }, 500);
+      return json({ error: "something went wrong. please try again" }, 500);
     }
   },
 
