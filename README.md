@@ -9,7 +9,10 @@ The website for [justapilatesprincess.com](https://justapilatesprincess.com) —
 | `index.html` | Homepage — hero, the three pillars, and your credentials + rotating testimonials |
 | `flows.html` | The flows — all five signature classes on the "morning → moonlight" day arc |
 | `library.html` | Searchable exercise library (search + category filters + detail pop-ups) — **currently hidden behind a "coming soon" popup** (see below) |
-| `contact.html` | Booking page — form sends straight to `justapilatesprincess@gmail.com` |
+| `classes.html` | **Book a class** — the weekly saturday class: calendar, stripe checkout, "you're booked" |
+| `contact.html` | **Contact** — private sessions, events & collab requests; the form sends to `justapilatesprincess@gmail.com` |
+| `classes.js` | Weekly class booking page logic (calendar, checkout, "you're booked") |
+| `worker/` | **Booking server** — schedule & prices in `worker/src/config.js` |
 | `merch.html` | Merch shop — **currently hidden behind a "coming soon" popup** (see below) |
 | `card.html` | Your digital business card — link it from a QR code at events |
 | `mailing.html` | Mailing list signup — signups arrive in `justapilatesprincess@gmail.com` with the subject "💌 new mailing list signup" |
@@ -37,9 +40,31 @@ The library and merch tabs are still in the nav, but clicking them (or any link 
 
 The site follows each visitor's system light/dark preference automatically, and the moon/sun button in the nav lets them override it (the choice is remembered per browser). If you tweak colors, the light palette lives in `:root` at the top of `styles.css` and the dark palette right below it in `:root[data-theme="dark"]`.
 
+## Weekly saturday class (booking + payment)
+
+`classes.html` ("book a class" in the menu) is a full booking system — **nothing to track by hand**:
+
+1. Visitors choose **single class ($30)** or **4-class pack ($100)**, then pick their class (or all 4 pack classes) on the calendar. Each time shows spots left; full classes can't be picked.
+2. **Continue to payment** holds their spot(s) and opens a secure Stripe checkout. No payment = no booking; abandoned checkouts free their spots after ~30 minutes.
+3. After paying they land back on the site with a "you're booked" screen, and Stripe emails them a receipt listing their class dates.
+4. **Your roster**: https://justapilatesprincess-booking.justapilatesprincess.workers.dev/admin (password = the `ADMIN_PASSWORD` repo secret). It lists who's coming to every upcoming class. Refunds happen in your Stripe dashboard; the roster's "remove" button frees their spot.
+
+**How it's built:** a small Cloudflare Worker in `worker/` (free plan) keeps the bookings and talks to Stripe. It redeploys automatically through `.github/workflows/deploy-booking.yml` whenever `worker/` changes. `classes.js` holds its address in `BOOKING_API` (empty = preview mode with pretend classes).
+
+**Editing the schedule** — `worker/src/config.js`:
+
+- **Open more weeks**: move `lastClass` later (it's `"2027-01-30"` now, so only january is bookable).
+- **Skip a saturday** (holiday, travel): add it to `skipDates`, e.g. `"2027-02-13"`.
+- **Class size**: `capacity` (currently 6).
+- **Times, prices, weeks shown ahead**: `times`, `packages`, `weeksAhead` (also update the price cards in `classes.html` if prices change).
+
+Commit the change and the booking server updates in about a minute.
+
+**Repo secrets it needs** (Settings → Secrets and variables → Actions): `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `STRIPE_SECRET_KEY`, `ADMIN_PASSWORD`. To switch from Stripe test mode to real payments, replace `STRIPE_SECRET_KEY` with your live key and re-run the "deploy booking server" action.
+
 ## Discount codes
 
-The booking form has a discount-code field. The codes live at the top of `main.js` in `DISCOUNT_CODES` — add or retire codes by editing that list. Heads up: since this is a static site, codes are visible to anyone who reads the page source, and they don't process payment — the code just arrives with the booking email so **you** apply the discount when you invoice. Treat them as marketing, not security.
+The contact form has a discount-code field. The codes live at the top of `main.js` in `DISCOUNT_CODES` — add or retire codes by editing that list. Heads up: since this is a static site, codes are visible to anyone who reads the page source, and they don't process payment — the code just arrives with the booking email so **you** apply the discount when you invoice. Treat them as marketing, not security.
 
 ## Editing testimonials
 
