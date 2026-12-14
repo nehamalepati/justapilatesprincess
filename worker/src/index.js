@@ -132,6 +132,22 @@ export class Ledger extends DurableObject {
   release(id) { return this.setStatus(id, "released", ["pending"]); }
   remove(id) { return this.setStatus(id, "removed", ["confirmed"]); }
 
+  /** move one class of a paid booking to another class (no new charge) */
+  move(id, from, to) {
+    const b = this.get(id);
+    if (!b || b.status !== "confirmed") return { ok: false, error: "couldn't find that booking" };
+    const has = (x) => b.slots.some((s) => s.date === x.date && s.time === x.time);
+    if (!has(from)) return { ok: false, error: "they aren't booked in that class anymore" };
+    if (has(to)) return { ok: false, error: "they're already booked in that class" };
+    if ((this.counts()[`${to.date} ${to.time}`] || 0) >= CONFIG.capacity) return { ok: false, error: "that class is full" };
+    this.sql.exec(
+      `UPDATE booking_slots SET date = ?, time = ? WHERE rowid =
+         (SELECT rowid FROM booking_slots WHERE booking_id = ? AND date = ? AND time = ? LIMIT 1)`,
+      to.date, to.time, id, from.date, from.time);
+    this.sql.exec(`UPDATE bookings SET updated_at = ? WHERE id = ?`, Date.now(), id);
+    return { ok: true };
+  }
+
   get(id) {
     const b = this.sql.exec(`SELECT * FROM bookings WHERE id = ?`, id).toArray()[0];
     if (!b) return null;
@@ -368,9 +384,23 @@ function checkAdmin(request, env) {
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-async function adminPage(env) {
+async function adminPage(env, url) {
   const today = nowEastern().date;
   const rows = await ledger(env).roster(today);
+  const msg = (url.searchParams.get("msg") || "").slice(0, 200);
+  const taken = {};      // class → spots used (paid + checking out)
+  const mine = {};       // booking → its classes
+  for (const r of rows) {
+    const k = `${r.date} ${r.time}`;
+    taken[k] = (taken[k] || 0) + 1;
+    (mine[r.id] = mine[r.id] || new Set()).add(k);
+  }
+  const moveOptions = (p) => openClasses()
+    .filter((o) => !mine[p.id].has(`${o.date} ${o.time}`))
+    .map((o) => {
+      const left = CONFIG.capacity - (taken[`${o.date} ${o.time}`] || 0);
+      return `<option value="${o.date} ${o.time}"${left <= 0 ? " disabled" : ""}>${esc(slotLabel(o))}${left <= 0 ? " (full)" : ` (${left} left)`}</option>`;
+    }).join("");
   const byClass = new Map();
   for (const c of openClasses().concat(rows.map((r) => ({ date: r.date, time: r.time })))) {
     const k = `${c.date} ${c.time}`;
@@ -386,6 +416,13 @@ async function adminPage(env) {
       ? `<ol>${confirmed.map((p) => `<li><strong>${esc(p.name)}</strong>
           <span>${esc(p.email)}${p.phone ? " · " + esc(p.phone) : ""} · ${esc(CONFIG.packages[p.package].label)}</span>
           ${p.notes ? `<em>“${esc(p.notes)}”</em>` : ""}
+          <details class="move"><summary>change class</summary>
+            <form method="post" action="/admin/move">
+              <input type="hidden" name="id" value="${esc(p.id)}">
+              <input type="hidden" name="from" value="${esc(c.date + " " + c.time)}">
+              <select name="to" aria-label="move to">${moveOptions(p)}</select>
+              <button class="go">move</button>
+            </form></details>
           <form method="post" action="/admin/remove" onsubmit="return confirm('remove this person? this frees their spot in every class of their booking (all 4 for a pack). refund them in stripe separately.')">
             <input type="hidden" name="id" value="${esc(p.id)}"><button>remove</button></form></li>`).join("")}</ol>`
       : `<p class="empty">no one yet</p>`;
@@ -398,9 +435,14 @@ body{font-family:Karla,Helvetica,Arial,sans-serif;background:#f2ecf9;color:#3322
 h1{font-family:Georgia,serif;font-weight:600}h2{font-family:Georgia,serif;font-size:1.25rem;margin:0 0 .6rem}h2 small{font-family:Karla,sans-serif;font-size:.85rem;color:#c98b2d;margin-left:.4rem}
 section{background:#fdfcfe;border-radius:14px;padding:1rem 1.2rem;margin-bottom:1rem;box-shadow:0 6px 18px rgba(51,34,75,.08)}
 ol{margin:0;padding-left:1.3rem}li{margin:.45rem 0}li span{display:block;font-size:.85rem;color:#5a4678}li em{display:block;font-size:.85rem;color:#7b5ea7}
-li form{display:inline}li button{font-size:.75rem;border:1px solid #cdb9e6;background:none;color:#a04545;border-radius:99px;padding:.1rem .6rem;cursor:pointer;margin-top:.2rem}
+li form{display:inline}li button{font-size:.85rem;border:1px solid #cdb9e6;background:none;color:#a04545;border-radius:99px;padding:.45rem .95rem;min-height:36px;cursor:pointer;margin-top:.35rem}
+details.move{display:inline-block;margin-right:.4rem}details.move summary{display:inline-flex;align-items:center;font-size:.85rem;color:#7b5ea7;border:1px solid #cdb9e6;border-radius:99px;padding:.45rem .95rem;min-height:36px;box-sizing:border-box;cursor:pointer;list-style:none;margin-top:.35rem}
+details.move summary::-webkit-details-marker{display:none}details.move[open]{display:block;margin:.3rem 0}
+details.move form{display:flex;gap:.5rem;margin-top:.5rem;align-items:center}details.move select{font:inherit;font-size:16px;padding:.5rem .6rem;min-height:40px;border-radius:10px;border:1px solid #cdb9e6;background:#fff;color:#33224b;flex:1;min-width:0}
+li button.go{color:#fff;background:#33224b;border-color:#33224b;margin:0;min-height:40px;padding:.45rem 1.1rem}
+p.msg{background:#fdfcfe;border-left:3px solid #c98b2d;border-radius:8px;padding:.6rem .9rem;font-weight:700}
 .empty{color:#9a8ab3;margin:0}p.note{color:#5a4678;font-size:.9rem}</style></head><body>
-<h1>class roster 👑</h1><p class="note">paid bookings only. "checking out" = someone's on the stripe payment page right now (spot held up to ${CONFIG.holdMinutes} min). refunds happen in your stripe dashboard.</p>
+<h1>class roster 👑</h1>${msg ? `<p class="msg">${esc(msg)}</p>` : ""}<p class="note">paid bookings only. <b>change class</b> moves someone to another class at no charge (let them know the new time). <b>checking out</b> means someone is paying right now; their spot is held up to ${CONFIG.holdMinutes} min.</p>
 ${cards}</body></html>`, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
 }
 
@@ -410,6 +452,24 @@ async function adminRemove(request, env) {
   const form = await request.formData();
   await ledger(env).remove(String(form.get("id") || ""));
   return Response.redirect(new URL("/admin", request.url).toString(), 303);
+}
+
+async function adminMove(request, env) {
+  const origin = request.headers.get("Origin");
+  if (origin && origin !== new URL(request.url).origin) return new Response("forbidden", { status: 403 });
+  const form = await request.formData();
+  const parse = (v) => { const [date, time] = String(v || "").split(" "); return { date, time }; };
+  const from = parse(form.get("from")), to = parse(form.get("to"));
+  const open = openClasses().some((o) => o.date === to.date && o.time === to.time);
+  let msg;
+  if (!open) msg = "that class isn't open for booking";
+  else {
+    const r = await ledger(env).move(String(form.get("id") || ""), from, to);
+    msg = r.ok ? `moved from ${slotLabel(from)} to ${slotLabel(to)} ✓` : r.error;
+  }
+  const back = new URL("/admin", request.url);
+  back.searchParams.set("msg", msg);
+  return Response.redirect(back.toString(), 303);
 }
 
 // ---------------------------------------------------------------- entry
@@ -426,14 +486,15 @@ export default {
       if (pathname === "/api/booking" && request.method === "GET") return await bookingStatus(url, env);
       if (pathname === "/api/release" && request.method === "POST") return await releaseHold(request, env);
 
-      if (pathname === "/admin" || pathname === "/admin/remove") {
+      if (pathname === "/admin" || pathname === "/admin/remove" || pathname === "/admin/move") {
         if (!checkAdmin(request, env)) {
           return new Response("roster is password protected", {
             status: 401, headers: { "WWW-Authenticate": 'Basic realm="class roster", charset="UTF-8"' }
           });
         }
-        if (pathname === "/admin" && request.method === "GET") return await adminPage(env);
+        if (pathname === "/admin" && request.method === "GET") return await adminPage(env, url);
         if (pathname === "/admin/remove" && request.method === "POST") return await adminRemove(request, env);
+        if (pathname === "/admin/move" && request.method === "POST") return await adminMove(request, env);
       }
 
       if (pathname === "/") return Response.redirect(`${env.SITE_URL}/classes.html`, 302);

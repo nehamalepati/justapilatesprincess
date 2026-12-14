@@ -2217,3 +2217,11 @@ button.cal-day.is-full:not(.is-chosen) { background: transparent; color: var(--i
 .demo-total { border-top: 1px solid var(--lilac-tint); padding-top: 0.5rem; }
 .demo-note { font-size: 0.88rem; color: var(--ink-soft); }
 .field input:disabled { opacity: 0.75; }
+
+/* phones: jump straight to the booking form, bigger tap targets */
+.mobile-jump { display: none; }
+@media (max-width: 880px) {
+  .mobile-jump { display: block; text-align: center; margin: 1.4rem 0 0.4rem; }
+  .picked-x { width: 40px; height: 40px; font-size: 1rem; }
+  .cal-grid { gap: 0.2rem; }
+}

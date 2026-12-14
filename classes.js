@@ -150,7 +150,7 @@ const BOOKING_API = "https://justapilatesprincess-booking.justapilatesprincess.w
       return;
     }
     const dayClasses = data.classes.filter((c) => c.date === state.day);
-    timesHint.textContent = `${dayClasses[0].dateLabel} · ${data.location}`;
+    timesHint.textContent = `${dayClasses[0].dateLabel} · pick a time`;
     dayClasses.forEach((c) => {
       const on = state.slots.some((s) => key(s) === key(c));
       const b = document.createElement("button");
