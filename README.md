@@ -9,7 +9,8 @@ The website for [justapilatesprincess.com](https://justapilatesprincess.com) —
 | `index.html` | Homepage — hero, the three pillars, and your credentials + rotating testimonials |
 | `flows.html` | The flows — all five signature classes on the "morning → moonlight" day arc |
 | `library.html` | Searchable exercise library (search + category filters + detail pop-ups) — **currently hidden behind a "coming soon" popup** (see below) |
-| `contact.html` | Booking page — form sends straight to `justapilatesprincess@gmail.com` |
+| `contact.html` | Booking page — weekly saturday class booking (calendar + zelle) on top, private sessions & events form below. Both send to `justapilatesprincess@gmail.com` |
+| `classes.js` | **Weekly class settings** — dates, times, prices, skipped saturdays, zelle number |
 | `merch.html` | Merch shop — **currently hidden behind a "coming soon" popup** (see below) |
 | `card.html` | Your digital business card — link it from a QR code at events |
 | `mailing.html` | Mailing list signup — signups arrive in `justapilatesprincess@gmail.com` with the subject "💌 new mailing list signup" |
@@ -36,6 +37,22 @@ The library and merch tabs are still in the nav, but clicking them (or any link 
 ## Dark mode
 
 The site follows each visitor's system light/dark preference automatically, and the moon/sun button in the nav lets them override it (the choice is remembered per browser). If you tweak colors, the light palette lives in `:root` at the top of `styles.css` and the dark palette right below it in `:root[data-theme="dark"]`.
+
+## Weekly saturday class (booking + zelle)
+
+The top of `contact.html` lets people pick a saturday on a calendar, choose 10 or 11 am, choose single class ($30) / 4-class pack ($100) / "i already have a 4-pack", and reserve. Then:
+
+1. **You get an email** titled "👑 class booking — sat, jan 9 · 10:00 am — name" with their details and the exact zelle memo to look for.
+2. **They see zelle instructions** — amount, your number (732-402-4395) and a memo like `jan 9 10 am – priya`, each with a copy button.
+3. **You match the zelle payment to the email** and send a quick confirmation.
+
+Everything is edited at the top of `classes.js` in `CLASS_CONFIG`:
+
+- **Skip a saturday** (holiday, travel): add it to `skipDates`, e.g. `"2027-02-13"`.
+- **Show more/fewer weeks ahead**: change `weeksAhead`.
+- **Change times or prices**: edit `times` / `packages` (also update the price cards in `contact.html`).
+
+Good to know: this is a static site, so there's **no live "spots left" count** — keep an eye on your inbox if a class is filling up. **4-pack credits are on you to track** (a note in a spreadsheet works): when someone books with "i already have a 4-pack", the email says to check their pack. Classes can be booked until they start (eastern time).
 
 ## Discount codes
 
