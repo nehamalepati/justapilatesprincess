@@ -31,7 +31,8 @@ const BOOKING_API = "https://justapilatesprincess-booking.justapilatesprincess.w
   let data = null;               // availability from the server
   let demoBooking = null;
   let monthIdx = 0;
-  const state = { pkg: null, day: null, slots: [] }; // slots: [{date, time}]
+  const state = { pkg: null, day: null, slots: [], claim: null, waitFor: null, joined: {} }; // slots: [{date, time}]
+  const wlPanel = $("waitlist-panel");
 
   const key = (s) => `${s.date} ${s.time}`;
   const classOf = (s) => data.classes.find((c) => key(c) === key(s));
@@ -52,18 +53,28 @@ const BOOKING_API = "https://justapilatesprincess-booking.justapilatesprincess.w
     const pad = (n) => String(n).padStart(2, "0");
     const MON = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
     const classes = [];
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 4; i++) {
       const t = new Date(Date.UTC(2027, 0, 2 + i * 7));
       const date = `${t.getUTCFullYear()}-${pad(t.getUTCMonth() + 1)}-${pad(t.getUTCDate())}`;
       const dl = `sat, ${MON[t.getUTCMonth()]} ${t.getUTCDate()}`;
-      classes.push({ date, time: "10:00", dateLabel: dl, timeLabel: "10:00 am", spotsLeft: i === 1 ? 0 : 6 - (i % 4) });
-      classes.push({ date, time: "11:00", dateLabel: dl, timeLabel: "11:00 am", spotsLeft: 6 - (i % 3) });
+      classes.push({ date, time: "10:00", dateLabel: dl, timeLabel: "10:00 am", spotsLeft: i === 1 ? 0 : 6 - (i % 4), waiting: i === 1 ? 2 : 0, waitlistOpen: true });
+      classes.push({ date, time: "11:00", dateLabel: dl, timeLabel: "11:00 am", spotsLeft: 6 - (i % 3), waiting: 0, waitlistOpen: true });
     }
     const avail = {
       classes, capacity: 6, location: "blnd studio · 460 harrison ave, suite c20, boston (south end)",
       packages: { single: { label: "single class", classes: 1, price: 30 }, pack: { label: "4-class pack", classes: 4, price: 100 } }
     };
     if (path.startsWith("/api/availability")) return Promise.resolve(avail);
+    if (path.startsWith("/api/waitlist")) {
+      const b = JSON.parse(opts.body);
+      const c = classes.find((x) => x.date === b.date && x.time === b.time);
+      return Promise.resolve({ ok: true, position: (c ? c.waiting : 0) + 1 });
+    }
+    if (path.startsWith("/api/claim")) {
+      const c = classes.find((x) => x.spotsLeft === 0);
+      return Promise.resolve({ status: "valid", date: c.date, time: c.time, dateLabel: c.dateLabel, timeLabel: c.timeLabel,
+        name: "Maya Patel", email: "maya@example.com", until: "9:30 pm on fri, jan 8" });
+    }
     if (path.startsWith("/api/checkout")) {
       demoBooking = JSON.parse(opts.body);
       return Promise.resolve({ url: null });
@@ -134,7 +145,7 @@ const BOOKING_API = "https://justapilatesprincess-booking.justapilatesprincess.w
       b.textContent = d;
       b.setAttribute("aria-pressed", String(state.day === date));
       b.setAttribute("aria-label", `saturday, ${MONTHS[m - 1]} ${d}${full ? " (full)" : ""}${chosen ? " (picked)" : ""}`);
-      b.addEventListener("click", () => { state.day = date; render(); });
+      b.addEventListener("click", () => { if (state.claim) return; state.day = date; state.waitFor = null; render(); });
       cal.appendChild(b);
     }
   }
@@ -149,23 +160,99 @@ const BOOKING_API = "https://justapilatesprincess-booking.justapilatesprincess.w
       timesHint.textContent = data && data.classes.length ? "tap a saturday to see times" : "";
       return;
     }
-    const dayClasses = data.classes.filter((c) => c.date === state.day);
-    timesHint.textContent = `${dayClasses[0].dateLabel} · pick a time`;
+    let dayClasses = data.classes.filter((c) => c.date === state.day);
+    if (state.claim) dayClasses = dayClasses.filter((c) => key(c) === key(state.claim));
+    if (!dayClasses.length) { timesHint.textContent = ""; renderWaitlist(); return; }
+    timesHint.textContent = state.claim ? `${dayClasses[0].dateLabel} · held for you` : `${dayClasses[0].dateLabel} · pick a time`;
     dayClasses.forEach((c) => {
       const on = state.slots.some((s) => key(s) === key(c));
+      const full = c.spotsLeft <= 0 && !on && !state.claim;
+      const joined = state.joined[key(c)];
       const b = document.createElement("button");
       b.type = "button";
-      b.className = "chip time-chip" + (on ? " is-selected" : "");
+      b.className = "chip time-chip" + (on ? " is-selected" : "") + (full ? " is-full" : "") +
+        (state.waitFor && key(state.waitFor) === key(c) ? " is-waitfor" : "");
       b.setAttribute("aria-pressed", String(on));
       const t = document.createElement("span");
       t.textContent = c.timeLabel;
       const sp = document.createElement("small");
-      sp.textContent = c.spotsLeft <= 0 ? "full" : c.spotsLeft === 1 ? "1 spot left" : `${c.spotsLeft} spots left`;
+      sp.textContent = state.claim ? "your spot 👑"
+        : joined ? `full · you're #${joined} in line`
+        : full ? (c.waitlistOpen ? "full · join waitlist" : "full")
+        : c.spotsLeft === 1 ? "1 spot left" : `${c.spotsLeft} spots left`;
       b.append(t, sp);
-      if (c.spotsLeft <= 0 && !on) b.disabled = true;
-      b.addEventListener("click", () => toggleSlot(c));
+      if (full && (!c.waitlistOpen || joined)) b.disabled = true;
+      b.addEventListener("click", () => {
+        if (state.claim) return;
+        if (full) { state.waitFor = { date: c.date, time: c.time }; render(); return; }
+        state.waitFor = null;
+        toggleSlot(c);
+      });
       timesBox.appendChild(b);
     });
+    renderWaitlist();
+  }
+
+  // ---------- waitlist for a full class ----------
+  function renderWaitlist() {
+    if (!wlPanel) return;
+    const c = state.waitFor && data.classes.find((x) => key(x) === key(state.waitFor));
+    if (!c || state.claim) { wlPanel.hidden = true; wlPanel.innerHTML = ""; return; }
+    wlPanel.hidden = false;
+    wlPanel.innerHTML = "";
+    const h = document.createElement("p");
+    h.className = "wl-title";
+    h.textContent = `${c.dateLabel} · ${c.timeLabel} is full`;
+    const p = document.createElement("p");
+    p.className = "wl-note";
+    p.textContent = `join the waitlist${c.waiting ? ` (${c.waiting} ahead of you)` : ""} and if a spot opens, you'll get an email with a link to claim it. it's held just for you for a little while. nothing to pay unless you claim it.`;
+    const row = document.createElement("div");
+    row.className = "wl-row";
+    const mk = (type, ph, auto, from) => {
+      const i = document.createElement("input");
+      i.type = type; i.placeholder = ph; i.autocomplete = auto; i.required = true;
+      i.value = form.elements[from].value;
+      i.setAttribute("aria-label", ph);
+      return i;
+    };
+    const nm = mk("text", "your name", "name", "name"), em = mk("email", "your email", "email", "email");
+    const go = document.createElement("button");
+    go.type = "button";
+    go.className = "btn btn-solid wl-go";
+    go.textContent = "join the waitlist";
+    const err = document.createElement("p");
+    err.className = "pick-error"; err.hidden = true;
+    const close = document.createElement("button");
+    close.type = "button"; close.className = "wl-close"; close.textContent = "never mind";
+    close.addEventListener("click", () => { state.waitFor = null; render(); });
+    go.addEventListener("click", async () => {
+      err.hidden = true;
+      if (!nm.value.trim()) { err.textContent = "we need your name"; err.hidden = false; nm.focus(); return; }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em.value.trim())) { err.textContent = "that email doesn't look right"; err.hidden = false; em.focus(); return; }
+      go.disabled = true; go.textContent = "joining…";
+      try {
+        const r = await api("/api/waitlist", { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ date: c.date, time: c.time, name: nm.value.trim(), email: em.value.trim() }) });
+        state.joined[key(c)] = r.position;
+        if (!form.elements["name"].value) form.elements["name"].value = nm.value.trim();
+        if (!form.elements["email"].value) form.elements["email"].value = em.value.trim();
+        wlPanel.innerHTML = "";
+        const ok = document.createElement("p");
+        ok.className = "wl-done";
+        ok.textContent = `you're on the waitlist for ${c.dateLabel} · ${c.timeLabel} (#${r.position} in line). if a spot opens, i'll email ${em.value.trim()} a link to claim it 💜`;
+        wlPanel.appendChild(ok);
+        state.waitFor = null;
+        renderTimes();
+        wlPanel.hidden = false;
+        wlPanel.appendChild(ok);
+      } catch (e) {
+        go.disabled = false; go.textContent = "join the waitlist";
+        err.textContent = e.message; err.hidden = false;
+        if (e.body && e.body.notFull) { state.waitFor = null; await load(); }
+      }
+    });
+    row.append(nm, em);
+    wlPanel.append(h, p, row, go, close, err);
   }
 
   function toggleSlot(c) {
@@ -218,7 +305,7 @@ const BOOKING_API = "https://justapilatesprincess-booking.justapilatesprincess.w
           clearErr("slots");
           render();
         });
-        li.append(span, x);
+        if (state.claim) li.append(span); else li.append(span, x);
         pickedList.appendChild(li);
       });
       for (let i = state.slots.length; i < n; i++) {
@@ -294,7 +381,8 @@ const BOOKING_API = "https://justapilatesprincess-booking.justapilatesprincess.w
           email: form.elements["email"].value.trim(),
           phone: form.elements["phone"].value.trim(),
           notes: form.elements["notes"].value.trim(),
-          returnUrl: location.origin + location.pathname
+          returnUrl: location.origin + location.pathname,
+          claim: state.claim ? state.claim.token : undefined
         })
       });
       if (DEMO) { showDemoCheckout(); return; }
@@ -407,6 +495,29 @@ const BOOKING_API = "https://justapilatesprincess-booking.justapilatesprincess.w
     }
   }
 
+  // ---------- a "claim your spot" link from a waitlist email ----------
+  async function startClaim(token) {
+    let c;
+    try { c = await api(`/api/claim?token=${encodeURIComponent(token)}`); } catch { return; }
+    if (c.status === "booked") { showBanner(`you're already booked for ${c.dateLabel} · ${c.timeLabel}. see you there, princess 👑`); return; }
+    if (c.status !== "valid") {
+      showBanner("this waitlist spot has expired or was already claimed, so it went to the next person. you can rejoin the waitlist anytime 💜");
+      return;
+    }
+    state.claim = { token, date: c.date, time: c.time };
+    state.pkg = "single";
+    form.querySelectorAll('input[name="package"]').forEach((r) => { r.checked = r.value === "single"; r.disabled = r.value !== "single"; });
+    state.slots = [{ date: c.date, time: c.time }];
+    state.day = c.date;
+    monthIdx = Math.max(0, months().indexOf(c.date.slice(0, 7)));
+    if (!form.elements["name"].value) form.elements["name"].value = c.name;
+    if (!form.elements["email"].value) form.elements["email"].value = c.email;
+    // their class may be hidden as "full" to everyone else; make sure it's on the calendar
+    if (!data.classes.some((x) => key(x) === key(c))) data.classes.push({ ...c, spotsLeft: 0, waiting: 0, waitlistOpen: false });
+    showBanner(`a spot opened up for you in ${c.dateLabel} · ${c.timeLabel}! it's held just for you until ${c.until}. finish booking below 💜`);
+    render();
+  }
+
   (async function start() {
     const booked = params.get("booked");
     const canceled = params.get("canceled");
@@ -420,5 +531,7 @@ const BOOKING_API = "https://justapilatesprincess-booking.justapilatesprincess.w
     }
     if (DEMO) showBanner((banner.textContent ? banner.textContent + " " : "") + "✨ preview mode: try a booking start to finish, including a pretend checkout. nothing is charged.");
     await load();
+    const claim = params.get("claim");
+    if (claim && !booked) await startClaim(claim);
   })();
 })();

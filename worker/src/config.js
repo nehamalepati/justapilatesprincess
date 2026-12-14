@@ -10,6 +10,10 @@
  *   skipDates    saturdays with no class — add "yyyy-mm-dd"
  *   packages     prices in cents (3000 = $30)
  *   holdMinutes  how long an unpaid checkout holds a spot (stripe minimum is 30)
+ *   waitlist     when a full class gets a free spot, the next person on its
+ *                waitlist is emailed a link and the spot is held for them for
+ *                offerHours (never past offerCutoffMinutes before class).
+ *                if they don't book in time, it goes to the next person.
  */
 export const CONFIG = {
   firstClass: "2027-01-02",
@@ -21,7 +25,7 @@ export const CONFIG = {
   ],
   capacity: 6,
   skipDates: [
-    // "2027-02-13",
+    "2027-01-30",   // no class this week
   ],
   location: "blnd studio · 460 harrison ave, suite c20, boston (south end)",
   className: "45-minute mat pilates",
@@ -29,5 +33,6 @@ export const CONFIG = {
     single: { label: "single class", classes: 1, priceCents: 3000 },
     pack: { label: "4-class pack", classes: 4, priceCents: 10000 }
   },
-  holdMinutes: 30
+  holdMinutes: 30,
+  waitlist: { offerHours: 12, offerCutoffMinutes: 45 }
 };

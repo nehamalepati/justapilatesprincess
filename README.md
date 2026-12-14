@@ -49,12 +49,14 @@ The site follows each visitor's system light/dark preference automatically, and 
 3. After paying they land back on the site with a "you're booked" screen, and Stripe emails them a receipt listing their class dates.
 4. **Your roster**: https://justapilatesprincess-booking.justapilatesprincess.workers.dev/admin (password = the `ADMIN_PASSWORD` repo secret). It lists who's coming to every upcoming class. Refunds happen in your Stripe dashboard; the roster's "remove" button frees their spot.
 
+**Waitlist:** when a class is full, its time button says "full · join waitlist." People leave their name and email, get a "you're on the waitlist" email, and see their place in line. When a spot frees up (someone is removed or moved on the roster, or an unpaid checkout expires), the next person gets a "a spot just opened up" email with a claim link, and the spot is held just for them for 12 hours (never later than 45 minutes before class). If they don't book in time, it goes to the next person. Free spots are saved for the waitlist, so nobody can skip the line. Each class's waitlist shows on the roster, with a remove button. Settings: `waitlist` in `worker/src/config.js`.
+
 **How it's built:** a small Cloudflare Worker in `worker/` (free plan) keeps the bookings and talks to Stripe. It redeploys automatically through `.github/workflows/deploy-booking.yml` whenever `worker/` changes. `classes.js` holds its address in `BOOKING_API` (empty = preview mode with pretend classes).
 
 **Editing the schedule** — `worker/src/config.js`:
 
 - **Open more weeks**: move `lastClass` later (it's `"2027-01-30"` now, so only january is bookable).
-- **Skip a saturday** (holiday, travel): add it to `skipDates`, e.g. `"2027-02-13"`.
+- **Skip a saturday** (holiday, travel): add it to `skipDates`, e.g. `"2027-02-13"`. (jan 30 is skipped.)
 - **Class size**: `capacity` (currently 6).
 - **Times, prices, weeks shown ahead**: `times`, `packages`, `weeksAhead` (also update the price cards in `classes.html` if prices change).
 

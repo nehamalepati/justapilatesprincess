@@ -108,19 +108,8 @@ export function buildConfirmation(booking, labels) {
 
   const tips = EMAIL.beforeClass.map((t) => `<li style="margin:0 0 6px">${esc(t)}</li>`).join("");
 
-  const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="light">
-<link href="https://fonts.googleapis.com/css2?family=Allura&family=Jost:wght@400;500;600&display=swap" rel="stylesheet"><title>${esc(subject)}</title></head>
-<body style="margin:0;padding:0;background:#f2ecf9">
-<div style="display:none;max-height:0;overflow:hidden">${esc(n > 1 ? `your ${n} classes are booked. dates, address and calendar links inside.` : `your class is booked. the address and a calendar link are inside.`)}</div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f2ecf9">
-  <tr><td align="center" style="padding:28px 14px">
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#fdfcfe;border-radius:22px;overflow:hidden">
-      <tr><td style="background:#33224b;padding:30px 28px 26px;text-align:center">
-        <img src="${EMAIL.logo}" width="84" height="84" alt="just a pilates princess" style="border-radius:50%;border:2px solid #e8c98a;display:inline-block">
-        <div style="padding-top:12px"><img src="${EMAIL.scriptHeader}" width="270" height="56" alt="just a weekly class" style="display:inline-block;width:270px;height:auto;color:#e8c98a;font:italic 24px Georgia,serif"></div>
-      </td></tr>
-      <tr><td style="padding:30px 28px 6px">
+  const preheader = n > 1 ? `your ${n} classes are booked. dates, address and calendar links inside.` : `your class is booked. the address and a calendar link are inside.`;
+  const html = shell(subject, preheader, `      <tr><td style="padding:30px 28px 6px">
         <h1 style="margin:0 0 12px;font:400 50px/1.05 Allura,'Snell Roundhand',Georgia,serif;color:#33224b">you're booked, ${esc(first)}! 👑</h1>
         <p style="margin:0 0 22px;font:400 16px/1.6 Jost,Helvetica,Arial,sans-serif;color:#5a4678">${esc(EMAIL.thanks)}</p>
         <div style="font:700 12px/1 Jost,Helvetica,Arial,sans-serif;letter-spacing:3px;color:#c98b2d;padding-bottom:12px">YOUR ${n > 1 ? `${n} CLASSES` : "CLASS"}</div>
@@ -143,12 +132,7 @@ export function buildConfirmation(booking, labels) {
         <p style="margin:0;font:400 16px/1.5 Jost,Helvetica,Arial,sans-serif;color:#5a4678">${esc(EMAIL.signoff)}</p>
         <p style="margin:4px 0 0"><img src="${EMAIL.scriptSignature}" width="92" height="62" alt="neha" style="display:inline-block;vertical-align:middle;width:92px;height:auto;color:#33224b;font:italic 28px Georgia,serif"><span style="font-size:26px;vertical-align:middle;padding-left:4px">💜</span></p>
       </td></tr>
-    </table>
-    <p style="margin:18px 0 0;font:400 12px/1.6 Jost,Helvetica,Arial,sans-serif;color:#7b5ea7;text-align:center">
-      just a pilates princess · <a href="${EMAIL.site}" style="color:#7b5ea7">justapilatesprincess.com</a><br>
-      you're getting this because you booked a class. movement is not medical advice.</p>
-  </td></tr>
-</table></body></html>`;
+`, "you're getting this because you booked a class. movement is not medical advice.");
 
   const text = [
     `you're booked, ${first}! 👑`, "",
@@ -168,21 +152,120 @@ export function buildConfirmation(booking, labels) {
   };
 }
 
-/** send through resend; returns true when it went out */
+/** the booking thank-you, with its calendar file */
 export async function sendConfirmation(env, booking, labels) {
-  if (!env.RESEND_API_KEY) return false; // not set up yet: skip quietly
   const mail = buildConfirmation(booking, labels);
+  return sendEmail(env, booking.email, mail,
+    [{ filename: "just-a-weekly-class.ics", content: btoa(unescape(encodeURIComponent(mail.ics))) }]);
+}
+
+// ---------------------------------------------------------------- shared look
+
+const F = "Jost,Helvetica,Arial,sans-serif";
+const SCRIPT = "Allura,'Snell Roundhand',Georgia,serif";
+const label = (t) => `<div style="font:700 12px/1 ${F};letter-spacing:3px;color:#c98b2d;padding-bottom:10px">${t}</div>`;
+const signoffRow = () => `
+      <tr><td style="padding:24px 28px 30px">
+        <p style="margin:0;font:400 16px/1.5 ${F};color:#5a4678">${esc(EMAIL.signoff)}</p>
+        <p style="margin:4px 0 0"><img src="${EMAIL.scriptSignature}" width="92" height="62" alt="neha" style="display:inline-block;vertical-align:middle;width:92px;height:auto;color:#33224b;font:italic 28px Georgia,serif"><span style="font-size:26px;vertical-align:middle;padding-left:4px">💜</span></p>
+      </td></tr>`;
+
+/** the plum header, card and footer every email shares */
+function shell(subject, preheader, rows, footerNote) {
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<link href="https://fonts.googleapis.com/css2?family=Allura&family=Jost:wght@400;500;600&display=swap" rel="stylesheet"><title>${esc(subject)}</title></head>
+<body style="margin:0;padding:0;background:#f2ecf9">
+<div style="display:none;max-height:0;overflow:hidden">${esc(preheader)}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f2ecf9">
+  <tr><td align="center" style="padding:28px 14px">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#fdfcfe;border-radius:22px;overflow:hidden">
+      <tr><td style="background:#33224b;padding:30px 28px 26px;text-align:center">
+        <img src="${EMAIL.logo}" width="84" height="84" alt="just a pilates princess" style="border-radius:50%;border:2px solid #e8c98a;display:inline-block">
+        <div style="padding-top:12px"><img src="${EMAIL.scriptHeader}" width="270" height="56" alt="just a weekly class" style="display:inline-block;width:270px;height:auto;color:#e8c98a;font:italic 24px Georgia,serif"></div>
+      </td></tr>${rows}
+    </table>
+    <p style="margin:18px 0 0;font:400 12px/1.6 ${F};color:#7b5ea7;text-align:center">
+      just a pilates princess · <a href="${EMAIL.site}" style="color:#7b5ea7">justapilatesprincess.com</a><br>
+      ${esc(footerNote)}</p>
+  </td></tr>
+</table></body></html>`;
+}
+
+/** an eastern-time moment like "9:30 pm on fri, jan 15" */
+export function untilLabel(ms) {
+  const p = {};
+  new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })
+    .formatToParts(new Date(ms)).forEach((x) => { p[x.type] = x.value; });
+  return `${p.hour}:${p.minute} ${String(p.dayPeriod).toLowerCase()} on ${p.weekday.toLowerCase()}, ${p.month.toLowerCase()} ${p.day}`;
+}
+
+export { startUtc, longDate };
+
+// ---------------------------------------------------------------- waitlist emails
+
+/** "you're on the waitlist" */
+export function buildWaitlistJoined(e, labels) {
+  const first = (e.name || "princess").trim().split(/\s+/)[0].toLowerCase();
+  const when = `${longDate(e.date)} · ${labels.timeLabel(e.time)}`;
+  const subject = `you're on the waitlist, ${first}! ${when}`;
+  const rows = `
+      <tr><td style="padding:30px 28px 6px">
+        <h1 style="margin:0 0 12px;font:400 46px/1.05 ${SCRIPT};color:#33224b">you're on the list, ${esc(first)}!</h1>
+        <p style="margin:0 0 20px;font:400 16px/1.6 ${F};color:#5a4678">this class is full right now, but spots do open up. you're <b style="color:#33224b">#${e.position}</b> in line.</p>
+        ${label("YOUR CLASS")}
+        <p style="margin:0;padding:14px 18px;background:#f2ecf9;border-radius:14px;font:700 17px/1.4 ${F};color:#33224b">${esc(when)}<br><span style="font-weight:400;font-size:13px;color:#5a4678">${EMAIL.classMinutes} minutes · ${esc(EMAIL.studio)}</span></p>
+      </td></tr>
+      <tr><td style="padding:22px 28px 6px">
+        ${label("HOW IT WORKS")}
+        <ul style="margin:0;padding-left:20px;font:400 15px/1.55 ${F};color:#5a4678">
+          <li style="margin:0 0 6px">if a spot opens, i'll email you a link to claim it</li>
+          <li style="margin:0 0 6px">the spot is held just for you for a little while, so keep an eye on your inbox</li>
+          <li style="margin:0 0 6px">nothing to pay unless you claim it</li>
+        </ul>
+      </td></tr>${signoffRow()}`;
+  const text = [`you're on the list, ${first}!`, "", `this class is full right now, but spots do open up. you're #${e.position} in line.`, "",
+    `your class: ${when} (${EMAIL.classMinutes} minutes, ${EMAIL.studio})`, "",
+    "if a spot opens, i'll email you a link to claim it. it's held just for you for a little while. nothing to pay unless you claim it.", "",
+    EMAIL.signoff, EMAIL.name].join("\n");
+  return { subject, html: shell(subject, `you're #${e.position} on the waitlist for ${when}.`, rows, "you're getting this because you joined a class waitlist."), text };
+}
+
+/** "a spot opened up for you" */
+export function buildWaitlistOffer(e, labels) {
+  const first = (e.name || "princess").trim().split(/\s+/)[0].toLowerCase();
+  const when = `${longDate(e.date)} · ${labels.timeLabel(e.time)}`;
+  const until = untilLabel(e.offered_until);
+  const link = `${EMAIL.site}/classes.html?claim=${e.token}#weekly-class`;
+  const subject = `a spot just opened up for you! 👑 ${when}`;
+  const rows = `
+      <tr><td style="padding:30px 28px 6px">
+        <h1 style="margin:0 0 12px;font:400 46px/1.05 ${SCRIPT};color:#33224b">good news, ${esc(first)}!</h1>
+        <p style="margin:0 0 20px;font:400 16px/1.6 ${F};color:#5a4678">a spot just opened up in the class you were waiting for, and it's yours if you want it.</p>
+        <p style="margin:0 0 18px;padding:14px 18px;background:#f2ecf9;border-radius:14px;font:700 17px/1.4 ${F};color:#33224b">${esc(when)}<br><span style="font-weight:400;font-size:13px;color:#5a4678">${EMAIL.classMinutes} minutes · ${esc(EMAIL.studio)}</span></p>
+        <p style="margin:0 0 20px;font:400 15px/1.6 ${F};color:#5a4678">i'm holding it just for you until <b style="color:#33224b">${esc(until)}</b>. after that it goes to the next person on the list.</p>
+        <table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="background:#33224b;border-radius:99px">
+          <a href="${esc(link)}" style="display:inline-block;padding:14px 26px;font:600 16px ${F};color:#fdfcfe;text-decoration:none">claim my spot · $${labels.price}</a>
+        </td></tr></table>
+        <p style="margin:16px 0 0;font:400 13px/1.55 ${F};color:#5a4678">can't make it? no need to do anything. bookings are final and non-refundable.</p>
+      </td></tr>${signoffRow()}`;
+  const text = [`good news, ${first}!`, "", "a spot just opened up in the class you were waiting for, and it's yours if you want it.", "",
+    `${when} (${EMAIL.classMinutes} minutes, ${EMAIL.studio})`, "", `i'm holding it just for you until ${until}. after that it goes to the next person on the list.`, "",
+    `claim your spot ($${labels.price}): ${link}`, "", "can't make it? no need to do anything.", "", EMAIL.signoff, EMAIL.name].join("\n");
+  return { subject, html: shell(subject, `it's held for you until ${until}.`, rows, "you're getting this because you joined a class waitlist."), text };
+}
+
+/** send any email through resend; returns true when it went out */
+export async function sendEmail(env, to, mail, attachments) {
+  if (!env.RESEND_API_KEY) return false; // not set up yet: skip quietly
   const res = await fetch(`${env.RESEND_API_BASE || "https://api.resend.com"}/emails`, {
     method: "POST",
     headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" },
     body: JSON.stringify({
       from: `${EMAIL.fromName} <${EMAIL.fromAddress}>`,
-      to: [booking.email],
-      reply_to: EMAIL.replyTo,
-      subject: mail.subject,
-      html: mail.html,
-      text: mail.text,
-      attachments: [{ filename: "just-a-weekly-class.ics", content: btoa(unescape(encodeURIComponent(mail.ics))) }]
+      to: [to], reply_to: EMAIL.replyTo,
+      subject: mail.subject, html: mail.html, text: mail.text,
+      ...(attachments ? { attachments } : {})
     })
   });
   if (!res.ok) {

@@ -2307,3 +2307,31 @@ button.cal-day.is-full:not(.is-chosen) { background: transparent; color: var(--i
   .fb-scale { width: 100%; justify-content: space-between; }
   .fb-dot span { width: 48px; height: 48px; }
 }
+
+/* waitlist: full classes and the join panel (classes.html) */
+.chip.time-chip.is-full { border-style: dashed; color: var(--ink-soft); }
+.chip.time-chip.is-full small { opacity: 1; color: var(--violet); font-weight: 700; }
+.chip.time-chip.is-full:disabled { opacity: 0.55; }
+.chip.time-chip.is-waitfor { border-color: var(--marigold); border-style: solid; box-shadow: 0 0 0 1px var(--marigold); }
+.waitlist-panel {
+  display: grid;
+  gap: 0.6rem;
+  background: var(--lilac-wash);
+  border: 1.5px dashed var(--marigold);
+  border-radius: 14px;
+  padding: 1rem 1.1rem;
+}
+.waitlist-panel[hidden] { display: none; }
+.wl-title { font-weight: 700; color: var(--ink); }
+.wl-note { font-size: 0.9rem; color: var(--ink-soft); }
+.wl-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.5rem; }
+.wl-row input {
+  font: inherit; font-size: 1rem; color: var(--ink);
+  background: var(--paper); border: 1.5px solid var(--lilac-tint); border-radius: 10px;
+  padding: 0.65rem 0.85rem; min-width: 0;
+}
+.wl-row input:focus { outline: none; border-color: var(--violet); }
+.wl-go { justify-self: start; }
+.wl-close { justify-self: start; background: none; border: 0; color: var(--ink-soft); font: inherit; font-size: 0.85rem; text-decoration: underline; cursor: pointer; padding: 0.2rem 0; }
+.wl-done { font-weight: 700; color: var(--ink); }
+@media (max-width: 520px) { .wl-row { grid-template-columns: 1fr; } .wl-go { justify-self: stretch; } }

@@ -11,7 +11,7 @@
  */
 import { DurableObject } from "cloudflare:workers";
 import { CONFIG } from "./config.js";
-import { sendConfirmation } from "./email.js";
+import { sendConfirmation, sendEmail, buildWaitlistJoined, buildWaitlistOffer, startUtc, untilLabel } from "./email.js";
 import { FEEDBACK_FORM, cleanFeedback, resultsPage, resultsCsv } from "./feedback.js";
 
 // ---------------------------------------------------------------- schedule
@@ -59,6 +59,18 @@ function openClasses() {
   return out;
 }
 
+/** open classes whose waitlist can still get an offer: class key → offer deadline (ms) */
+function offerDeadlines() {
+  const out = {};
+  const cutoff = CONFIG.waitlist.offerCutoffMinutes * 60 * 1000;
+  for (const c of openClasses()) {
+    const deadline = startUtc(c.date, c.time).getTime() - cutoff;
+    if (deadline > Date.now()) out[`${c.date} ${c.time}`] = deadline;
+  }
+  return out;
+}
+const offerableKeys = () => Object.keys(offerDeadlines());
+
 // ---------------------------------------------------------------- ledger (durable object)
 // one instance holds every booking, so spot counting is never racy.
 
@@ -87,6 +99,21 @@ export class Ledger extends DurableObject {
       );
       CREATE INDEX IF NOT EXISTS slots_by_class ON booking_slots(date, time);
       CREATE INDEX IF NOT EXISTS bookings_by_session ON bookings(session_id);
+      CREATE TABLE IF NOT EXISTS waitlist (
+        id TEXT PRIMARY KEY,
+        date TEXT NOT NULL,
+        time TEXT NOT NULL,
+        name TEXT NOT NULL,
+        email TEXT NOT NULL,
+        status TEXT NOT NULL,            -- waiting | offered | booked | expired | removed
+        token TEXT,                      -- secret in the "claim your spot" link
+        offered_until INTEGER,
+        offer_emailed INTEGER,           -- 1 once the "a spot opened" email went out
+        booking_id TEXT,                 -- the checkout they started from the link
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS waitlist_by_class ON waitlist(date, time, status);
       CREATE TABLE IF NOT EXISTS feedback (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         created_at INTEGER NOT NULL,
@@ -122,22 +149,60 @@ export class Ledger extends DurableObject {
       Date.now() - 3 * 24 * 3600 * 1000).toArray();
   }
 
+  /** spots taken per class: paid + checking out + held for a waitlist offer */
   counts() {
     const out = {};
+    const add = (r) => { out[`${r.date} ${r.time}`] = (out[`${r.date} ${r.time}`] || 0) + r.n; };
     for (const r of this.sql.exec(`
       SELECT s.date, s.time, COUNT(*) AS n FROM booking_slots s
       JOIN bookings b ON b.id = s.booking_id
       WHERE b.status IN ('pending', 'confirmed')
-      GROUP BY s.date, s.time`)) {
+      GROUP BY s.date, s.time`)) add(r);
+    for (const r of this.sql.exec(`
+      SELECT w.date, w.time, COUNT(*) AS n FROM waitlist w
+      WHERE w.status = 'offered' AND NOT EXISTS (
+        SELECT 1 FROM bookings b WHERE b.id = w.booking_id AND b.status IN ('pending', 'confirmed'))
+      GROUP BY w.date, w.time`)) add(r);
+    return out;
+  }
+
+  /** people waiting (not yet offered) per class */
+  waiting() {
+    const out = {};
+    for (const r of this.sql.exec(`SELECT date, time, COUNT(*) AS n FROM waitlist WHERE status = 'waiting' GROUP BY date, time`)) {
       out[`${r.date} ${r.time}`] = r.n;
     }
     return out;
   }
 
-  /** hold spots for a new booking — all or nothing */
-  hold(b) {
-    const counts = this.counts();
-    const full = b.slots.filter((s) => (counts[`${s.date} ${s.time}`] || 0) >= CONFIG.capacity);
+  /** what the public sees: free spots, minus spots saved for people already waiting */
+  publicCounts(offerable) {
+    const taken = this.counts(), waiting = this.waiting(), out = {};
+    for (const k of new Set([...Object.keys(taken), ...Object.keys(waiting)])) {
+      out[k] = { taken: taken[k] || 0, waiting: waiting[k] || 0,
+        reserved: (taken[k] || 0) + (offerable.includes(k) ? waiting[k] || 0 : 0) };
+    }
+    return out;
+  }
+
+  /** hold spots for a new booking — all or nothing. claim = a waitlist link's token */
+  hold(b, offerable, claim) {
+    const c = this.publicCounts(offerable);
+    let entry = null;
+    if (claim) {
+      entry = this.sql.exec(`SELECT * FROM waitlist WHERE token = ?`, claim).toArray()[0];
+      const s = b.slots[0];
+      const active = entry && entry.booking_id &&
+        this.sql.exec(`SELECT 1 FROM bookings WHERE id = ? AND status IN ('pending','confirmed')`, entry.booking_id).toArray().length;
+      if (!entry || entry.status !== "offered" || entry.offered_until < Date.now() || active ||
+          b.slots.length !== 1 || entry.date !== s.date || entry.time !== s.time) {
+        return { ok: false, claimError: true };
+      }
+    }
+    const full = b.slots.filter((s) => {
+      if (entry) return false;                       // their spot is already held for them
+      return ((c[`${s.date} ${s.time}`] || {}).reserved || 0) >= CONFIG.capacity;
+    });
     if (full.length) return { ok: false, full };
     const now = Date.now();
     this.sql.exec(
@@ -148,7 +213,80 @@ export class Ledger extends DurableObject {
     for (const s of b.slots) {
       this.sql.exec(`INSERT INTO booking_slots (booking_id, date, time) VALUES (?, ?, ?)`, b.id, s.date, s.time);
     }
+    if (entry) this.sql.exec(`UPDATE waitlist SET booking_id = ?, updated_at = ? WHERE id = ?`, b.id, now, entry.id);
     return { ok: true };
+  }
+
+  // ---------- waitlist
+
+  /** join a full class's waitlist; returns their place in line */
+  joinWaitlist(w, offerable) {
+    const k = `${w.date} ${w.time}`;
+    const c = this.publicCounts(offerable)[k] || { reserved: 0 };
+    const mine = this.sql.exec(`SELECT * FROM waitlist WHERE date = ? AND time = ? AND lower(email) = lower(?) AND status IN ('waiting','offered')`,
+      w.date, w.time, w.email).toArray()[0];
+    if (mine) return { ok: true, already: true, position: this.position(mine), entry: mine };
+    if (c.reserved < CONFIG.capacity) return { ok: false, notFull: true };
+    const now = Date.now();
+    this.sql.exec(`INSERT INTO waitlist (id, date, time, name, email, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'waiting', ?, ?)`,
+      w.id, w.date, w.time, w.name, w.email, now, now);
+    const entry = this.sql.exec(`SELECT * FROM waitlist WHERE id = ?`, w.id).one();
+    return { ok: true, position: this.position(entry), entry };
+  }
+
+  position(e) {
+    return this.sql.exec(`SELECT COUNT(*) AS n FROM waitlist WHERE date = ? AND time = ? AND status = 'waiting' AND created_at <= ?`,
+      e.date, e.time, e.created_at).one().n;
+  }
+
+  /**
+   * expire old offers, then offer free spots to whoever is next in line.
+   * deadlines: { "date time": latest moment an offer can run to } for classes still open
+   * returns the new offers (to email)
+   */
+  processWaitlist(deadlines, offerMs) {
+    const now = Date.now();
+    this.sql.exec(`UPDATE waitlist SET status = 'expired', updated_at = ? WHERE status = 'offered' AND offered_until < ? AND NOT EXISTS (
+      SELECT 1 FROM bookings b WHERE b.id = waitlist.booking_id AND b.status IN ('pending', 'confirmed'))`, now, now);
+    const taken = this.counts();
+    const offers = [];
+    for (const [k, deadline] of Object.entries(deadlines)) {
+      if (deadline - now < 15 * 60 * 1000) continue;  // too close to class to offer
+      let free = CONFIG.capacity - (taken[k] || 0);
+      if (free <= 0) continue;
+      const [date, time] = k.split(" ");
+      const next = this.sql.exec(`SELECT * FROM waitlist WHERE date = ? AND time = ? AND status = 'waiting' ORDER BY created_at LIMIT ?`,
+        date, time, free).toArray();
+      for (const e of next) {
+        const until = Math.min(now + offerMs, deadline);
+        const token = crypto.randomUUID().replace(/-/g, "");
+        this.sql.exec(`UPDATE waitlist SET status = 'offered', token = ?, offered_until = ?, offer_emailed = 0, updated_at = ? WHERE id = ?`,
+          token, until, now, e.id);
+        offers.push({ ...e, status: "offered", token, offered_until: until });
+      }
+    }
+    return offers;
+  }
+
+  /** offers whose email hasn't gone out (for retries) */
+  unsentOffers() {
+    return this.sql.exec(`SELECT * FROM waitlist WHERE status = 'offered' AND offer_emailed = 0 AND offered_until > ?`, Date.now()).toArray();
+  }
+  markOfferEmailed(id) { this.sql.exec(`UPDATE waitlist SET offer_emailed = 1 WHERE id = ?`, id); }
+
+  claimInfo(token) {
+    const e = this.sql.exec(`SELECT * FROM waitlist WHERE token = ?`, token).toArray()[0];
+    if (!e) return null;
+    const booked = e.booking_id && this.sql.exec(`SELECT status FROM bookings WHERE id = ?`, e.booking_id).toArray()[0];
+    return { ...e, bookingStatus: booked ? booked.status : null };
+  }
+
+  removeWaitlist(id) {
+    this.sql.exec(`UPDATE waitlist SET status = 'removed', updated_at = ? WHERE id = ? AND status IN ('waiting','offered')`, Date.now(), id);
+  }
+
+  waitlistRows(fromDate) {
+    return this.sql.exec(`SELECT * FROM waitlist WHERE date >= ? AND status IN ('waiting','offered') ORDER BY date, time, created_at`, fromDate).toArray();
   }
 
   attachSession(id, sessionId) {
@@ -162,7 +300,13 @@ export class Ledger extends DurableObject {
     return this.get(id);
   }
 
-  confirm(id) { return this.setStatus(id, "confirmed", ["pending", "released"]); }
+  confirm(id) {
+    const b = this.setStatus(id, "confirmed", ["pending", "released"]);
+    if (b && b.status === "confirmed") {
+      this.sql.exec(`UPDATE waitlist SET status = 'booked', updated_at = ? WHERE booking_id = ? AND status IN ('offered','expired')`, Date.now(), id);
+    }
+    return b;
+  }
   release(id) { return this.setStatus(id, "released", ["pending"]); }
   remove(id) { return this.setStatus(id, "removed", ["confirmed"]); }
 
@@ -265,6 +409,21 @@ async function thankYou(env, id) {
   }
 }
 
+/** give free spots to the next people in line, and email them */
+async function runWaitlist(env) {
+  const L = ledger(env);
+  // WAITLIST_OFFER_MS only exists in local tests, to make offers expire quickly
+  await L.processWaitlist(offerDeadlines(), Number(env.WAITLIST_OFFER_MS) || CONFIG.waitlist.offerHours * 3600 * 1000);
+  for (const e of await L.unsentOffers()) {
+    try {
+      const ok = await sendEmail(env, e.email, buildWaitlistOffer(e, { timeLabel, price: CONFIG.packages.single.priceCents / 100 }));
+      if (ok) await L.markOfferEmailed(e.id);
+    } catch (err) {
+      console.error("waitlist offer email failed", e.id, err.message);
+    }
+  }
+}
+
 // ---------------------------------------------------------------- http helpers
 
 const CORS = {
@@ -292,14 +451,20 @@ function cleanText(v, max) {
 // ---------------------------------------------------------------- api
 
 async function availability(env) {
-  const counts = await ledger(env).counts();
-  const classes = openClasses().map((c) => ({
-    date: c.date,
-    time: c.time,
-    dateLabel: dateLabel(c.date),
-    timeLabel: timeLabel(c.time),
-    spotsLeft: Math.max(0, CONFIG.capacity - (counts[`${c.date} ${c.time}`] || 0))
-  }));
+  const offerable = offerableKeys();
+  const counts = await ledger(env).publicCounts(offerable);
+  const classes = openClasses().map((c) => {
+    const k = `${c.date} ${c.time}`, n = counts[k] || { reserved: 0, waiting: 0 };
+    return {
+      date: c.date,
+      time: c.time,
+      dateLabel: dateLabel(c.date),
+      timeLabel: timeLabel(c.time),
+      spotsLeft: Math.max(0, CONFIG.capacity - n.reserved),
+      waiting: n.waiting,
+      waitlistOpen: offerable.includes(k)      // too close to class to join otherwise
+    };
+  });
   return json({
     classes,
     capacity: CONFIG.capacity,
@@ -313,6 +478,8 @@ async function checkout(request, env) {
   let body;
   try { body = await request.json(); } catch { return json({ error: "bad request" }, 400); }
 
+  const claim = typeof body.claim === "string" && /^[a-f0-9]{32}$/.test(body.claim) ? body.claim : null;
+  if (claim) body.package = "single";            // a waitlist spot is one class
   const pkg = CONFIG.packages[body.package] ? body.package : null;
   const name = cleanText(body.name, 100);
   const email = cleanText(body.email, 200);
@@ -341,7 +508,10 @@ async function checkout(request, env) {
 
   const id = crypto.randomUUID();
   const L = ledger(env);
-  const held = await L.hold({ id, pkg, slots, name, email, phone, notes, amountCents: p.priceCents });
+  const held = await L.hold({ id, pkg, slots, name, email, phone, notes, amountCents: p.priceCents }, offerableKeys(), claim);
+  if (held.claimError) {
+    return json({ error: "that waitlist spot has expired or was already used. you can rejoin the waitlist anytime 💜" }, 409);
+  }
   if (!held.ok) {
     return json({ error: `sorry, ${held.full.map(slotLabel).join(" and ")} just filled up. pick another?`, full: held.full }, 409);
   }
@@ -417,7 +587,38 @@ async function releaseHold(request, env) {
   // close the stripe page first so it can't be paid after we free the spot
   try { await stripe(env, "POST", `checkout/sessions/${b.session_id}/expire`); } catch { /* already done or expired */ }
   const after = await settle(env, b.id, b.session_id);
+  await runWaitlist(env);
   return json({ ok: true, status: after && after.status });
+}
+
+// ---------------------------------------------------------------- waitlist (public)
+
+async function joinWaitlist(request, env, ctx) {
+  let body;
+  try { body = await request.json(); } catch { return json({ error: "bad request" }, 400); }
+  if (body._honey) return json({ ok: true, position: 1 });
+  const name = cleanText(body.name, 100), email = cleanText(body.email, 200);
+  const date = String(body.date || ""), time = String(body.time || "");
+  if (!name) return json({ error: "we need your name" }, 400);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ error: "that email doesn't look right" }, 400);
+  if (!offerableKeys().includes(`${date} ${time}`)) return json({ error: "this class isn't taking waitlist sign-ups anymore" }, 409);
+  const r = await ledger(env).joinWaitlist({ id: crypto.randomUUID(), date, time, name, email }, offerableKeys());
+  if (r.notFull) return json({ error: "good news: this class has a spot open, so you can book it right now!", notFull: true }, 409);
+  if (!r.already) {
+    ctx.waitUntil(sendEmail(env, email, buildWaitlistJoined({ ...r.entry, position: r.position }, { timeLabel })).catch(() => {}));
+  }
+  return json({ ok: true, position: r.position, already: !!r.already });
+}
+
+async function claimStatus(url, env) {
+  const token = url.searchParams.get("token") || "";
+  if (!/^[a-f0-9]{32}$/.test(token)) return json({ status: "invalid" });
+  const e = await ledger(env).claimInfo(token);
+  if (!e) return json({ status: "invalid" });
+  const base = { date: e.date, time: e.time, dateLabel: dateLabel(e.date), timeLabel: timeLabel(e.time), name: e.name, email: e.email };
+  if (e.status === "booked" || e.bookingStatus === "confirmed") return json({ status: "booked", ...base });
+  if (e.status !== "offered" || e.offered_until < Date.now()) return json({ status: "expired", ...base });
+  return json({ status: "valid", until: untilLabel(e.offered_until), ...base });
 }
 
 // ---------------------------------------------------------------- feedback form
@@ -453,13 +654,14 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 
 async function adminPage(env, url) {
   const today = nowEastern().date;
-  const rows = await ledger(env).roster(today);
+  const L = ledger(env);
+  const rows = await L.roster(today);
+  const waitRows = await L.waitlistRows(today);
   const msg = (url.searchParams.get("msg") || "").slice(0, 200);
-  const taken = {};      // class → spots used (paid + checking out)
+  const taken = await L.counts();   // class → spots used (paid + checking out + held for a waitlist offer)
   const mine = {};       // booking → its classes
   for (const r of rows) {
     const k = `${r.date} ${r.time}`;
-    taken[k] = (taken[k] || 0) + 1;
     (mine[r.id] = mine[r.id] || new Set()).add(k);
   }
   const moveOptions = (p) => openClasses()
@@ -471,9 +673,14 @@ async function adminPage(env, url) {
   const byClass = new Map();
   for (const c of openClasses().concat(rows.map((r) => ({ date: r.date, time: r.time })))) {
     const k = `${c.date} ${c.time}`;
-    if (!byClass.has(k)) byClass.set(k, { date: c.date, time: c.time, people: [] });
+    if (!byClass.has(k)) byClass.set(k, { date: c.date, time: c.time, people: [], waits: [] });
   }
   for (const r of rows) byClass.get(`${r.date} ${r.time}`).people.push(r);
+  for (const w of waitRows) {
+    const k = `${w.date} ${w.time}`;
+    if (!byClass.has(k)) byClass.set(k, { date: w.date, time: w.time, people: [], waits: [] });
+    byClass.get(k).waits.push(w);
+  }
   const classes = [...byClass.values()].sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
 
   const cards = classes.map((c) => {
@@ -493,7 +700,15 @@ async function adminPage(env, url) {
           <form method="post" action="/admin/remove" onsubmit="return confirm('remove this person? this frees their spot in every class of their booking (all 4 for a pack). refund them in stripe separately.')">
             <input type="hidden" name="id" value="${esc(p.id)}"><button>remove</button></form></li>`).join("")}</ol>`
       : `<p class="empty">no one yet</p>`;
-    return `<section><h2>${esc(slotLabel(c))} <small>${confirmed.length}/${CONFIG.capacity}${pending ? ` · ${pending} checking out` : ""}</small></h2>${list}</section>`;
+    let pos = 0;
+    const waits = c.waits.length ? `<div class="wl"><h3>waitlist · ${c.waits.length}</h3><ol>${c.waits.map((w) => {
+      const state = w.status === "offered"
+        ? `<b class="offer">spot offered · held until ${esc(untilLabel(w.offered_until))}</b>`
+        : `#${++pos} in line`;
+      return `<li><strong>${esc(w.name)}</strong><span>${esc(w.email)} · ${state}</span>
+        <form method="post" action="/admin/waitlist/remove"><input type="hidden" name="id" value="${esc(w.id)}"><button>remove</button></form></li>`;
+    }).join("")}</ol></div>` : "";
+    return `<section><h2>${esc(slotLabel(c))} <small>${confirmed.length}/${CONFIG.capacity}${pending ? ` · ${pending} checking out` : ""}${c.waits.length ? ` · ${c.waits.length} waiting` : ""}</small></h2>${list}${waits}</section>`;
   }).join("");
 
   return new Response(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -507,9 +722,11 @@ details.move{display:inline-block;margin-right:.4rem}details.move summary{displa
 details.move summary::-webkit-details-marker{display:none}details.move[open]{display:block;margin:.3rem 0}
 details.move form{display:flex;gap:.5rem;margin-top:.5rem;align-items:center}details.move select{font:inherit;font-size:16px;padding:.5rem .6rem;min-height:40px;border-radius:10px;border:1px solid #cdb9e6;background:#fff;color:#33224b;flex:1;min-width:0}
 li button.go{color:#fff;background:#33224b;border-color:#33224b;margin:0;min-height:40px;padding:.45rem 1.1rem}
+.wl{margin-top:.9rem;padding-top:.7rem;border-top:1px dashed #cdb9e6}.wl h3{font-size:.78rem;letter-spacing:.14em;text-transform:uppercase;color:#c98b2d;margin:0 0 .3rem}
+.wl b.offer{color:#7b5ea7}
 p.msg{background:#fdfcfe;border-left:3px solid #c98b2d;border-radius:8px;padding:.6rem .9rem;font-weight:700}
 .empty{color:#9a8ab3;margin:0}p.note{color:#5a4678;font-size:.9rem}</style></head><body>
-<p style="margin:0"><a href="/admin/feedback" style="color:#7b5ea7;font-weight:700;font-size:.9rem">feedback results →</a></p><h1>class roster 👑</h1>${msg ? `<p class="msg">${esc(msg)}</p>` : ""}<p class="note">paid bookings only. <b>change class</b> moves someone to another class at no charge (let them know the new time). <b>checking out</b> means someone is paying right now; their spot is held up to ${CONFIG.holdMinutes} min.</p>
+<p style="margin:0"><a href="/admin/feedback" style="color:#7b5ea7;font-weight:700;font-size:.9rem">feedback results →</a></p><h1>class roster 👑</h1>${msg ? `<p class="msg">${esc(msg)}</p>` : ""}<p class="note">paid bookings only. <b>change class</b> moves someone to another class at no charge (let them know the new time). <b>checking out</b> means someone is paying right now; their spot is held up to ${CONFIG.holdMinutes} min. when a full class frees up, the next person on its <b>waitlist</b> gets an email and the spot is held for them for up to ${CONFIG.waitlist.offerHours} hours.</p>
 ${cards}</body></html>`, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
 }
 
@@ -518,7 +735,19 @@ async function adminRemove(request, env) {
   if (origin && origin !== new URL(request.url).origin) return new Response("forbidden", { status: 403 });
   const form = await request.formData();
   await ledger(env).remove(String(form.get("id") || ""));
+  await runWaitlist(env);
   return Response.redirect(new URL("/admin", request.url).toString(), 303);
+}
+
+async function adminWaitlistRemove(request, env) {
+  const origin = request.headers.get("Origin");
+  if (origin && origin !== new URL(request.url).origin) return new Response("forbidden", { status: 403 });
+  const form = await request.formData();
+  await ledger(env).removeWaitlist(String(form.get("id") || ""));
+  await runWaitlist(env);
+  const back = new URL("/admin", request.url);
+  back.searchParams.set("msg", "removed from the waitlist ✓");
+  return Response.redirect(back.toString(), 303);
 }
 
 async function adminMove(request, env) {
@@ -533,6 +762,7 @@ async function adminMove(request, env) {
   else {
     const r = await ledger(env).move(String(form.get("id") || ""), from, to);
     msg = r.ok ? `moved from ${slotLabel(from)} to ${slotLabel(to)} ✓` : r.error;
+    if (r.ok) await runWaitlist(env);
   }
   const back = new URL("/admin", request.url);
   back.searchParams.set("msg", msg);
@@ -552,6 +782,8 @@ export default {
       if (pathname === "/api/checkout" && request.method === "POST") return await checkout(request, env);
       if (pathname === "/api/booking" && request.method === "GET") return await bookingStatus(url, env, ctx);
       if (pathname === "/api/release" && request.method === "POST") return await releaseHold(request, env);
+      if (pathname === "/api/waitlist" && request.method === "POST") return await joinWaitlist(request, env, ctx);
+      if (pathname === "/api/claim" && request.method === "GET") return await claimStatus(url, env);
       if (pathname === "/api/feedback/form" && request.method === "GET") return json(FEEDBACK_FORM);
       if (pathname === "/api/feedback" && request.method === "POST") return await submitFeedback(request, env);
 
@@ -564,6 +796,7 @@ export default {
         if (pathname === "/admin" && request.method === "GET") return await adminPage(env, url);
         if (pathname === "/admin/remove" && request.method === "POST") return await adminRemove(request, env);
         if (pathname === "/admin/move" && request.method === "POST") return await adminMove(request, env);
+        if (pathname === "/admin/waitlist/remove" && request.method === "POST") return await adminWaitlistRemove(request, env);
         if (pathname === "/admin/feedback") {
           return new Response(resultsPage(await ledger(env).feedbackRows()),
             { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
@@ -598,5 +831,7 @@ export default {
     }
     // send any thank-you emails that haven't gone out yet
     for (const b of await L.unemailed()) await thankYou(env, b.id);
+    // expire old waitlist offers, offer free spots, retry offer emails
+    try { await runWaitlist(env); } catch (err) { console.error("waitlist failed", err.message); }
   }
 };
