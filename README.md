@@ -9,7 +9,8 @@ The website for [justapilatesprincess.com](https://justapilatesprincess.com) —
 | `index.html` | Homepage — hero, the three pillars, and your credentials + rotating testimonials |
 | `flows.html` | The flows — all five signature classes on the "morning → moonlight" day arc |
 | `library.html` | Searchable exercise library (search + category filters + detail pop-ups) — **currently hidden behind a "coming soon" popup** (see below) |
-| `contact.html` | Booking page — weekly saturday class booking (calendar + stripe checkout) on top, private sessions & events form below. Both send to `justapilatesprincess@gmail.com` |
+| `classes.html` | **Book a class** — the weekly saturday class: calendar, stripe checkout, "you're booked" |
+| `contact.html` | **Contact** — private sessions, events & collab requests; the form sends to `justapilatesprincess@gmail.com` |
 | `classes.js` | Weekly class booking page logic (calendar, checkout, "you're booked") |
 | `worker/` | **Booking server** — schedule & prices in `worker/src/config.js` |
 | `merch.html` | Merch shop — **currently hidden behind a "coming soon" popup** (see below) |
@@ -41,7 +42,7 @@ The site follows each visitor's system light/dark preference automatically, and 
 
 ## Weekly saturday class (booking + payment)
 
-The top of `contact.html` is a full booking system — **nothing to track by hand**:
+`classes.html` ("book a class" in the menu) is a full booking system — **nothing to track by hand**:
 
 1. Visitors choose **single class ($30)** or **4-class pack ($100)**, then pick their class (or all 4 pack classes) on the calendar. Each time shows spots left; full classes can't be picked.
 2. **Continue to payment** holds their spot(s) and opens a secure Stripe checkout. No payment = no booking; abandoned checkouts free their spots after ~30 minutes.
@@ -52,9 +53,10 @@ The top of `contact.html` is a full booking system — **nothing to track by han
 
 **Editing the schedule** — `worker/src/config.js`:
 
+- **Open more weeks**: move `lastClass` later (it's `"2027-01-30"` now, so only january is bookable).
 - **Skip a saturday** (holiday, travel): add it to `skipDates`, e.g. `"2027-02-13"`.
 - **Class size**: `capacity` (currently 6).
-- **Times, prices, weeks shown ahead**: `times`, `packages`, `weeksAhead` (also update the price cards in `contact.html` if prices change).
+- **Times, prices, weeks shown ahead**: `times`, `packages`, `weeksAhead` (also update the price cards in `classes.html` if prices change).
 
 Commit the change and the booking server updates in about a minute.
 
@@ -62,7 +64,7 @@ Commit the change and the booking server updates in about a minute.
 
 ## Discount codes
 
-The booking form has a discount-code field. The codes live at the top of `main.js` in `DISCOUNT_CODES` — add or retire codes by editing that list. Heads up: since this is a static site, codes are visible to anyone who reads the page source, and they don't process payment — the code just arrives with the booking email so **you** apply the discount when you invoice. Treat them as marketing, not security.
+The contact form has a discount-code field. The codes live at the top of `main.js` in `DISCOUNT_CODES` — add or retire codes by editing that list. Heads up: since this is a static site, codes are visible to anyone who reads the page source, and they don't process payment — the code just arrives with the booking email so **you** apply the discount when you invoice. Treat them as marketing, not security.
 
 ## Editing testimonials
 

@@ -1,4 +1,4 @@
-/* just a pilates princess — weekly class booking (contact.html)
+/* just a pilates princess — weekly class booking (classes.html)
  *
  * the schedule, prices and class size live on the booking server:
  *   worker/src/config.js   ← edit that file to skip a saturday, change times, etc.
@@ -14,7 +14,7 @@ const BOOKING_API = "https://justapilatesprincess-booking.justapilatesprincess.w
   if (!form) return;
 
   const params = new URLSearchParams(location.search);
-  const DEMO = !BOOKING_API || params.has("demo");
+  const DEMO = !BOOKING_API || params.has("demo") || location.protocol === "file:";
   const MONTHS = ["january", "february", "march", "april", "may", "june", "july",
     "august", "september", "october", "november", "december"];
 
@@ -52,7 +52,7 @@ const BOOKING_API = "https://justapilatesprincess-booking.justapilatesprincess.w
     const pad = (n) => String(n).padStart(2, "0");
     const MON = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
     const classes = [];
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 5; i++) {
       const t = new Date(Date.UTC(2027, 0, 2 + i * 7));
       const date = `${t.getUTCFullYear()}-${pad(t.getUTCMonth() + 1)}-${pad(t.getUTCDate())}`;
       const dl = `sat, ${MON[t.getUTCMonth()]} ${t.getUTCDate()}`;

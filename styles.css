@@ -2199,3 +2199,10 @@ button.cal-day.is-full:not(.is-chosen) { background: transparent; color: var(--i
 .field label.pkg { font-size: 1rem; letter-spacing: 0; color: var(--ink); }
 
 #weekly-class, #private, #class-form, #class-done { scroll-margin-top: 96px; }
+
+/* five menu items: keep each on one line, tighten spacing on mid-size screens */
+.nav-links a { white-space: nowrap; }
+@media (min-width: 881px) and (max-width: 1120px) {
+  .nav-links { gap: 1.1rem; }
+  .nav { gap: 1rem; }
+}

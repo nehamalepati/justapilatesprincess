@@ -2,6 +2,8 @@
  * server redeploys itself in about a minute.
  *
  *   firstClass   the first saturday (yyyy-mm-dd)
+ *   lastClass    the last saturday open for booking (yyyy-mm-dd) — move it
+ *                later when you're ready to open more weeks
  *   weeksAhead   how many saturdays are bookable at once
  *   times        class times ("hh:mm" 24h, eastern) + how they're shown
  *   capacity     spots per class
@@ -11,6 +13,7 @@
  */
 export const CONFIG = {
   firstClass: "2027-01-02",
+  lastClass: "2027-01-30",
   weeksAhead: 10,
   times: [
     { value: "10:00", label: "10:00 am" },

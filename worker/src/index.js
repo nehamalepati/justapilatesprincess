@@ -2,7 +2,7 @@
  *
  * flow: the website asks /api/availability for open classes → visitor picks
  * 1 saturday (single) or 4 (pack) → /api/checkout holds the spots and sends
- * them to stripe → after paying they land back on contact.html?booked=…,
+ * them to stripe → after paying they land back on classes.html?booked=…,
  * which calls /api/booking to confirm. a cron every 10 min also confirms
  * paid bookings (in case someone closed the tab) and frees abandoned holds.
  *
@@ -47,6 +47,7 @@ function openClasses() {
   const out = [];
   for (let i = 0; i < CONFIG.weeksAhead; i++) {
     const date = addDays(start, i * 7);
+    if (CONFIG.lastClass && date > CONFIG.lastClass) break;
     if (CONFIG.skipDates.includes(date)) continue;
     for (const t of CONFIG.times) {
       if (date === now.date && t.value <= now.time) continue; // already started
@@ -278,7 +279,7 @@ async function checkout(request, env) {
   }
 
   // where stripe sends them back (defaults to the live site)
-  let back = `${env.SITE_URL}/contact.html`;
+  let back = `${env.SITE_URL}/classes.html`;
   try {
     const u = new URL(body.returnUrl);
     if (u.protocol === "https:" || u.hostname === "localhost") back = u.origin + u.pathname;
@@ -435,7 +436,7 @@ export default {
         if (pathname === "/admin/remove" && request.method === "POST") return await adminRemove(request, env);
       }
 
-      if (pathname === "/") return Response.redirect(`${env.SITE_URL}/contact.html#weekly-class`, 302);
+      if (pathname === "/") return Response.redirect(`${env.SITE_URL}/classes.html`, 302);
       return json({ error: "not found" }, 404);
     } catch (err) {
       console.error(err);
