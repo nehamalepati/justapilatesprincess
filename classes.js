@@ -31,7 +31,8 @@ const BOOKING_API = "https://justapilatesprincess-booking.justapilatesprincess.w
   let data = null;               // availability from the server
   let demoBooking = null;
   let monthIdx = 0;
-  const state = { pkg: null, day: null, slots: [], claim: null, waitFor: null, joined: {} }; // slots: [{date, time}]
+  const state = { pkg: null, method: null, day: null, slots: [], claim: null, waitFor: null, joined: {} }; // slots: [{date, time}]
+  const priceOf = (pkg, method) => data.packages[pkg][method];
   const wlPanel = $("waitlist-panel");
 
   const key = (s) => `${s.date} ${s.time}`;
@@ -62,7 +63,7 @@ const BOOKING_API = "https://justapilatesprincess-booking.justapilatesprincess.w
     }
     const avail = {
       classes, capacity: 6, location: "blnd studio · 460 harrison ave, suite c20, boston (south end)",
-      packages: { single: { label: "single class", classes: 1, price: 30 }, pack: { label: "4-class pack", classes: 4, price: 100 } }
+      packages: { single: { label: "single class", classes: 1, bank: 30, card: 32 }, pack: { label: "4-class pack", classes: 4, bank: 100, card: 104 } }
     };
     if (path.startsWith("/api/availability")) return Promise.resolve(avail);
     if (path.startsWith("/api/waitlist")) {
@@ -84,7 +85,7 @@ const BOOKING_API = "https://justapilatesprincess-booking.justapilatesprincess.w
       const lab = (s) => { const c = classes.find((x) => x.date === s.date && x.time === s.time); return c ? `${c.dateLabel} · ${c.timeLabel}` : ""; };
       return Promise.resolve({
         status: "confirmed", package: avail.packages[b.package || "single"].label,
-        amount: "$" + avail.packages[b.package || "single"].price, name: b.name || "princess",
+        amount: "$" + avail.packages[b.package || "single"][b.method || "card"], name: b.name || "princess",
         email: b.email || "you@example.com", classes: (b.slots || []).map(lab), location: avail.location
       });
     }
@@ -326,11 +327,22 @@ const BOOKING_API = "https://justapilatesprincess-booking.justapilatesprincess.w
     const line = document.createElement("span");
     line.textContent = n > 1 ? `${p.label} · ${n} classes` : `${p.label} · ${label(state.slots[0])}`;
     const due = document.createElement("strong");
-    due.textContent = `$${p.price} today`;
+    due.textContent = state.method
+      ? `$${p[state.method]} today, ${state.method === "bank" ? "paying by bank" : "by card"}`
+      : `$${p.bank} by bank or $${p.card} by card`;
     summary.append(line, due);
   }
 
+  function renderPayPrices() {
+    if (!data) return;
+    const pkg = state.pkg || "single";
+    form.querySelectorAll("[data-price]").forEach((el) => { el.textContent = `$${priceOf(pkg, el.dataset.price)}`; });
+    const lead = $("pay-lead");
+    if (lead) lead.textContent = `$${priceOf(pkg, "card")} by card, or $${priceOf(pkg, "bank")} if you pay by bank`;
+  }
+
   function render() {
+    renderPayPrices();
     renderCalendar();
     renderTimes();
     renderPicked();
@@ -345,6 +357,11 @@ const BOOKING_API = "https://justapilatesprincess-booking.justapilatesprincess.w
       if (state.slots.length > needed()) state.slots = state.slots.slice(0, needed());
       render();
     });
+  });
+
+  // ---------- payment method ----------
+  form.querySelectorAll('input[name="method"]').forEach((r) => {
+    r.addEventListener("change", () => { state.method = r.value; clearErr("method"); renderPicked(); });
   });
 
   // ---------- errors ----------
@@ -365,6 +382,7 @@ const BOOKING_API = "https://justapilatesprincess-booking.justapilatesprincess.w
       showErr("slots", needed() > 1 ? `pick ${left} more class${left > 1 ? "es" : ""} for your pack` : "pick a saturday and time");
       firstBad = cal;
     }
+    if (!firstBad && !state.method) { showErr("method", "choose bank account or card"); firstBad = $("pay-fieldset"); }
     if (firstBad) { firstBad.scrollIntoView({ behavior: "smooth", block: "center" }); return; }
     if (!form.reportValidity()) return;
 
@@ -376,6 +394,7 @@ const BOOKING_API = "https://justapilatesprincess-booking.justapilatesprincess.w
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           package: state.pkg,
+          method: state.method,
           slots: state.slots,
           name: form.elements["name"].value.trim(),
           email: form.elements["email"].value.trim(),
@@ -413,14 +432,14 @@ const BOOKING_API = "https://justapilatesprincess-booking.justapilatesprincess.w
       <span class="demo-step">last step · payment</span>
       <h3>secure checkout</h3>
       <div class="demo-order">
-        <div class="demo-line"><span>just a weekly class: ${esc(p.label)}</span><strong>$${p.price}</strong></div>
+        <div class="demo-line"><span>just a weekly class: ${esc(p.label)}</span><strong>$${p[state.method]}</strong></div>
         <ul>${state.slots.map((sl) => `<li>${esc(label(sl))}</li>`).join("")}</ul>
-        <div class="demo-line demo-total"><span>total due today</span><strong>$${p.price}</strong></div>
+        <div class="demo-line demo-total"><span>total due today${state.method === "bank" ? " (from your bank)" : ""}</span><strong>$${p[state.method]}</strong></div>
       </div>
       <div class="field"><label>email</label><input type="email" value="${esc(email)}" disabled></div>
-      <div class="field"><label>card</label><input type="text" value="4242 4242 4242 4242 · 12/30 · 123" disabled></div>
+      <div class="field"><label>${state.method === "bank" ? "bank account" : "card"}</label><input type="text" value="${state.method === "bank" ? "checking ····6789 (you'd log in to your bank here)" : "4242 4242 4242 4242 · 12/30 · 123"}" disabled></div>
       <p class="demo-note">all class bookings are final and non-refundable. your spot${state.slots.length > 1 ? "s are" : " is"} held for 30 minutes while you check out 👑</p>
-      <button type="button" class="btn btn-solid" id="demo-pay">pay $${p.price}</button>
+      <button type="button" class="btn btn-solid" id="demo-pay">pay $${p[state.method]}</button>
       <button type="button" class="btn btn-ghost" id="demo-back">← back (cancel checkout)</button>`;
     form.hidden = true;
     box.hidden = false;

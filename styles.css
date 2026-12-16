@@ -2335,3 +2335,5 @@ button.cal-day.is-full:not(.is-chosen) { background: transparent; color: var(--i
 .wl-close { justify-self: start; background: none; border: 0; color: var(--ink-soft); font: inherit; font-size: 0.85rem; text-decoration: underline; cursor: pointer; padding: 0.2rem 0; }
 .wl-done { font-weight: 700; color: var(--ink); }
 @media (max-width: 520px) { .wl-row { grid-template-columns: 1fr; } .wl-go { justify-self: stretch; } }
+.pay-hint { margin-top: 0.4rem; }
+.pay-lead { color: var(--ink); margin: -0.1rem 0 0.2rem; }

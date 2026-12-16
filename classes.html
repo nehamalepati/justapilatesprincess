@@ -125,14 +125,12 @@
               <legend class="field-label">1 · choose your package</legend>
               <label class="pkg">
                 <input type="radio" name="package" value="single">
-                <span class="pkg-body"><span class="pkg-name">single class</span><span class="pkg-sub">pick 1
-                    class</span></span>
+                <span class="pkg-body"><span class="pkg-name">single class</span><span class="pkg-sub">pick 1 class</span></span>
                 <span class="pkg-price">$30</span>
               </label>
               <label class="pkg">
                 <input type="radio" name="package" value="pack">
-                <span class="pkg-body"><span class="pkg-name">4-class pack</span><span class="pkg-sub">pick your 4
-                    classes now · $25 each</span></span>
+                <span class="pkg-body"><span class="pkg-name">4-class pack</span><span class="pkg-sub">pick your 4 classes now · $25 each</span></span>
                 <span class="pkg-price">$100</span>
               </label>
               <p class="pick-error" id="err-package" hidden></p>
@@ -155,6 +153,26 @@
               </div>
               <p class="pick-error" id="err-slots" hidden></p>
             </div>
+
+            <fieldset class="field pkg-fieldset" id="pay-fieldset">
+              <legend class="field-label">3 · how would you like to pay?</legend>
+              <p class="pay-lead"><strong id="pay-lead">$32 by card, or $30 if you pay by bank</strong></p>
+              <label class="pkg">
+                <input type="radio" name="method" value="bank">
+                <span class="pkg-body"><span class="pkg-name">bank account</span><span class="pkg-sub">pay straight from your
+                    bank through stripe · no card fees</span></span>
+                <span class="pkg-price" data-price="bank">$30</span>
+              </label>
+              <label class="pkg">
+                <input type="radio" name="method" value="card">
+                <span class="pkg-body"><span class="pkg-name">card</span><span class="pkg-sub">credit or debit card ·
+                    includes card processing fees</span></span>
+                <span class="pkg-price" data-price="card">$32</span>
+              </label>
+              <p class="fb-hint pay-hint">bank payments take a few business days to clear, but your spot is confirmed
+                right away.</p>
+              <p class="pick-error" id="err-method" hidden></p>
+            </fieldset>
 
             <div class="field">
               <label for="c-name">Your name</label>

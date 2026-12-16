@@ -114,7 +114,7 @@ export function buildConfirmation(booking, labels) {
         <p style="margin:0 0 22px;font:400 16px/1.6 Jost,Helvetica,Arial,sans-serif;color:#5a4678">${esc(EMAIL.thanks)}</p>
         <div style="font:700 12px/1 Jost,Helvetica,Arial,sans-serif;letter-spacing:3px;color:#c98b2d;padding-bottom:12px">YOUR ${n > 1 ? `${n} CLASSES` : "CLASS"}</div>
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0">${classRows}</table>
-        <p style="margin:4px 0 0;font:400 13px/1.5 Jost,Helvetica,Arial,sans-serif;color:#5a4678">${esc(labels.packageLabel)} · ${amount} paid · your stripe receipt comes in a separate email. the attached calendar file adds ${n > 1 ? "every class" : "your class"} in one tap.</p>
+        <p style="margin:4px 0 0;font:400 13px/1.5 Jost,Helvetica,Arial,sans-serif;color:#5a4678">${esc(labels.packageLabel)} · ${amount} paid${booking.pay_method === "bank" ? " from your bank account (bank payments take a few business days to clear, and your spot is already confirmed)" : ""} · your stripe receipt comes in a separate email. the attached calendar file adds ${n > 1 ? "every class" : "your class"} in one tap.</p>
       </td></tr>
       <tr><td style="padding:22px 28px 6px">
         <div style="font:700 12px/1 Jost,Helvetica,Arial,sans-serif;letter-spacing:3px;color:#c98b2d;padding-bottom:10px">WHERE</div>
@@ -139,7 +139,7 @@ export function buildConfirmation(booking, labels) {
     EMAIL.thanks, "",
     `your ${n > 1 ? `${n} classes` : "class"} (${minutes} minutes each):`,
     ...booking.slots.map((c) => `  • ${when(c)}`), "",
-    `${labels.packageLabel} · ${amount} paid. your stripe receipt comes separately.`, "",
+    `${labels.packageLabel} · ${amount} paid${booking.pay_method === "bank" ? " from your bank account (it takes a few business days to clear; your spot is confirmed)" : ""}. your stripe receipt comes separately.`, "",
     `where: ${EMAIL.studio}`, EMAIL.address, EMAIL.mapUrl, "",
     "before class:", ...EMAIL.beforeClass.map((t) => `  • ${t}`), "",
     EMAIL.changes, "",
@@ -245,13 +245,13 @@ export function buildWaitlistOffer(e, labels) {
         <p style="margin:0 0 18px;padding:14px 18px;background:#f2ecf9;border-radius:14px;font:700 17px/1.4 ${F};color:#33224b">${esc(when)}<br><span style="font-weight:400;font-size:13px;color:#5a4678">${EMAIL.classMinutes} minutes · ${esc(EMAIL.studio)}</span></p>
         <p style="margin:0 0 20px;font:400 15px/1.6 ${F};color:#5a4678">i'm holding it just for you until <b style="color:#33224b">${esc(until)}</b>. after that it goes to the next person on the list.</p>
         <table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="background:#33224b;border-radius:99px">
-          <a href="${esc(link)}" style="display:inline-block;padding:14px 26px;font:600 16px ${F};color:#fdfcfe;text-decoration:none">claim my spot · $${labels.price}</a>
+          <a href="${esc(link)}" style="display:inline-block;padding:14px 26px;font:600 16px ${F};color:#fdfcfe;text-decoration:none">claim my spot</a>
         </td></tr></table>
-        <p style="margin:16px 0 0;font:400 13px/1.55 ${F};color:#5a4678">can't make it? no need to do anything. bookings are final and non-refundable.</p>
+        <p style="margin:16px 0 0;font:400 13px/1.55 ${F};color:#5a4678">$${labels.bank} paying by bank, or $${labels.card} by card. can't make it? no need to do anything. bookings are final and non-refundable.</p>
       </td></tr>${signoffRow()}`;
   const text = [`good news, ${first}!`, "", "a spot just opened up in the class you were waiting for, and it's yours if you want it.", "",
     `${when} (${EMAIL.classMinutes} minutes, ${EMAIL.studio})`, "", `i'm holding it just for you until ${until}. after that it goes to the next person on the list.`, "",
-    `claim your spot ($${labels.price}): ${link}`, "", "can't make it? no need to do anything.", "", EMAIL.signoff, EMAIL.name].join("\n");
+    `claim your spot ($${labels.bank} paying by bank, or $${labels.card} by card): ${link}`, "", "can't make it? no need to do anything.", "", EMAIL.signoff, EMAIL.name].join("\n");
   return { subject, html: shell(subject, `it's held for you until ${until}.`, rows, "you're getting this because you joined a class waitlist."), text };
 }
 

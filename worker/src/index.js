@@ -122,10 +122,23 @@ export class Ledger extends DurableObject {
     `);
     // emailed_at: when the thank-you email went out (0 = booked before emails existed)
     const cols = this.sql.exec(`PRAGMA table_info(bookings)`).toArray().map((c) => c.name);
+    if (!cols.includes("pay_method")) {
+      this.sql.exec(`ALTER TABLE bookings ADD COLUMN pay_method TEXT`);      // card | bank
+      this.sql.exec(`ALTER TABLE bookings ADD COLUMN bank_state TEXT`);      // pending | cleared | late
+    }
     if (!cols.includes("emailed_at")) {
       this.sql.exec(`ALTER TABLE bookings ADD COLUMN emailed_at INTEGER`);
       this.sql.exec(`UPDATE bookings SET emailed_at = 0 WHERE status = 'confirmed'`);
     }
+  }
+
+  setBankState(id, state) {
+    this.sql.exec(`UPDATE bookings SET bank_state = ?, updated_at = ? WHERE id = ?`, state, Date.now(), id);
+  }
+  /** confirmed bank payments still waiting to clear */
+  bankPending() {
+    return this.sql.exec(`SELECT id, session_id, created_at, bank_state FROM bookings
+      WHERE status = 'confirmed' AND pay_method = 'bank' AND bank_state IN ('pending','late') LIMIT 50`).toArray();
   }
 
   addFeedback(answers) {
@@ -206,9 +219,9 @@ export class Ledger extends DurableObject {
     if (full.length) return { ok: false, full };
     const now = Date.now();
     this.sql.exec(
-      `INSERT INTO bookings (id, status, package, name, email, phone, notes, amount_cents, created_at, updated_at)
-       VALUES (?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?)`,
-      b.id, b.pkg, b.name, b.email, b.phone, b.notes, b.amountCents, now, now
+      `INSERT INTO bookings (id, status, package, name, email, phone, notes, amount_cents, pay_method, bank_state, created_at, updated_at)
+       VALUES (?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      b.id, b.pkg, b.name, b.email, b.phone, b.notes, b.amountCents, b.method, b.method === "bank" ? "pending" : null, now, now
     );
     for (const s of b.slots) {
       this.sql.exec(`INSERT INTO booking_slots (booking_id, date, time) VALUES (?, ?, ?)`, b.id, s.date, s.time);
@@ -340,7 +353,7 @@ export class Ledger extends DurableObject {
   /** confirmed + pending people for every class on or after fromDate */
   roster(fromDate) {
     return this.sql.exec(`
-      SELECT s.date, s.time, b.id, b.status, b.package, b.name, b.email, b.phone, b.notes, b.created_at
+      SELECT s.date, s.time, b.id, b.status, b.package, b.name, b.email, b.phone, b.notes, b.created_at, b.pay_method, b.bank_state, b.amount_cents
       FROM booking_slots s JOIN bookings b ON b.id = s.booking_id
       WHERE s.date >= ? AND b.status IN ('pending', 'confirmed')
       ORDER BY s.date, s.time, b.created_at`, fromDate).toArray();
@@ -381,12 +394,18 @@ async function stripe(env, method, path, params) {
 }
 
 const isPaid = (s) => s.status === "complete" && (s.payment_status === "paid" || s.payment_status === "no_payment_required");
+/** finished checkout: card paid, or bank payment started (it clears in a few business days) */
+const isBooked = (s) => s.status === "complete";
 
 /** look at a booking's stripe session and settle it if stripe has an answer */
 async function settle(env, bookingId, sessionId) {
   const L = ledger(env);
   const s = await stripe(env, "GET", `checkout/sessions/${sessionId}`);
-  if (isPaid(s)) return L.confirm(bookingId);
+  if (isBooked(s)) {
+    const b = await L.confirm(bookingId);
+    if (b && b.pay_method === "bank" && isPaid(s)) await L.setBankState(bookingId, "cleared");
+    return b;
+  }
   if (s.status === "expired") return L.release(bookingId);
   return L.get(bookingId);
 }
@@ -416,7 +435,7 @@ async function runWaitlist(env) {
   await L.processWaitlist(offerDeadlines(), Number(env.WAITLIST_OFFER_MS) || CONFIG.waitlist.offerHours * 3600 * 1000);
   for (const e of await L.unsentOffers()) {
     try {
-      const ok = await sendEmail(env, e.email, buildWaitlistOffer(e, { timeLabel, price: CONFIG.packages.single.priceCents / 100 }));
+      const ok = await sendEmail(env, e.email, buildWaitlistOffer(e, { timeLabel, bank: CONFIG.packages.single.bankCents / 100, card: CONFIG.packages.single.cardCents / 100 }));
       if (ok) await L.markOfferEmailed(e.id);
     } catch (err) {
       console.error("waitlist offer email failed", e.id, err.message);
@@ -470,7 +489,7 @@ async function availability(env) {
     capacity: CONFIG.capacity,
     location: CONFIG.location,
     packages: Object.fromEntries(Object.entries(CONFIG.packages).map(([k, p]) =>
-      [k, { label: p.label, classes: p.classes, price: p.priceCents / 100 }]))
+      [k, { label: p.label, classes: p.classes, bank: p.bankCents / 100, card: p.cardCents / 100 }]))
   });
 }
 
@@ -486,6 +505,8 @@ async function checkout(request, env) {
   const phone = cleanText(body.phone, 30);
   const notes = cleanText(body.notes, 1000);
   if (!pkg) return json({ error: "pick single class or 4-class pack" }, 400);
+  const method = body.method === "bank" ? "bank" : body.method === "card" ? "card" : null;
+  if (!method) return json({ error: "choose how you'd like to pay" }, 400);
   if (!name) return json({ error: "we need your name" }, 400);
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ error: "that email doesn't look right" }, 400);
 
@@ -508,7 +529,8 @@ async function checkout(request, env) {
 
   const id = crypto.randomUUID();
   const L = ledger(env);
-  const held = await L.hold({ id, pkg, slots, name, email, phone, notes, amountCents: p.priceCents }, offerableKeys(), claim);
+  const amountCents = method === "bank" ? p.bankCents : p.cardCents;
+  const held = await L.hold({ id, pkg, slots, name, email, phone, notes, amountCents, method }, offerableKeys(), claim);
   if (held.claimError) {
     return json({ error: "that waitlist spot has expired or was already used. you can rejoin the waitlist anytime 💜" }, 409);
   }
@@ -529,24 +551,25 @@ async function checkout(request, env) {
     const session = await stripe(env, "POST", "checkout/sessions", {
       mode: "payment",
       customer_email: email,
+      payment_method_types: [method === "bank" ? "us_bank_account" : "card"],
       client_reference_id: id,
       expires_at: Math.floor(Date.now() / 1000) + CONFIG.holdMinutes * 60 + 60,
       line_items: [{
         quantity: 1,
         price_data: {
           currency: "usd",
-          unit_amount: p.priceCents,
+          unit_amount: amountCents,
           product_data: { name: `just a weekly class: ${p.label}`, description: `${what} · ${when}` }
         }
       }],
       payment_intent_data: {
-        description: `just a weekly class, ${p.label}: ${when}`,
+        description: `just a weekly class, ${p.label} (${method === "bank" ? "bank account" : "card"}): ${when}`,
         receipt_email: email,
-        metadata: { booking_id: id }
+        metadata: { booking_id: id, paid_by: method }
       },
-      metadata: { booking_id: id, classes: when.slice(0, 480) },
+      metadata: { booking_id: id, paid_by: method, classes: when.slice(0, 480) },
       custom_text: {
-        submit: { message: `all class bookings are final and non-refundable. your spot${slots.length > 1 ? "s are" : " is"} held for ${CONFIG.holdMinutes} minutes while you check out 👑` }
+        submit: { message: `${method === "bank" ? "bank payments take a few business days to clear, and your spot is confirmed right away. " : ""}all class bookings are final and non-refundable. your spot${slots.length > 1 ? "s are" : " is"} held for ${CONFIG.holdMinutes} minutes while you check out 👑` }
       },
       success_url: `${back}?booked={CHECKOUT_SESSION_ID}#weekly-class`,
       cancel_url: `${back}?canceled=${id}#weekly-class`
@@ -556,6 +579,9 @@ async function checkout(request, env) {
   } catch (err) {
     await L.release(id);
     console.error("stripe checkout failed", err.message);
+    if (method === "bank") {
+      return json({ error: "paying by bank isn't available right now. please choose card, or try again later", detail: /^(sk|rk)_test_/.test(env.STRIPE_SECRET_KEY || "") ? err.message : undefined }, 502);
+    }
     // in stripe test mode, show the real reason (helps while setting up)
     const testMode = /^(sk|rk)_test_/.test(env.STRIPE_SECRET_KEY || "");
     return json({
@@ -572,7 +598,7 @@ async function bookingStatus(url, env, ctx) {
   try { s = await stripe(env, "GET", `checkout/sessions/${sessionId}`); } catch { return json({ error: "not found" }, 404); }
   const id = s.metadata && s.metadata.booking_id;
   if (!id) return json({ error: "not found" }, 404);
-  const b = isPaid(s) ? await ledger(env).confirm(id) : await ledger(env).get(id);
+  const b = isBooked(s) ? await ledger(env).confirm(id) : await ledger(env).get(id);
   if (b && b.status === "confirmed") ctx.waitUntil(thankYou(env, id));
   return json(publicBooking(b));
 }
@@ -688,7 +714,9 @@ async function adminPage(env, url) {
     const pending = c.people.length - confirmed.length;
     const list = confirmed.length
       ? `<ol>${confirmed.map((p) => `<li><strong>${esc(p.name)}</strong>
-          <span>${esc(p.email)}${p.phone ? " · " + esc(p.phone) : ""} · ${esc(CONFIG.packages[p.package].label)}</span>
+          <span>${esc(p.email)}${p.phone ? " · " + esc(p.phone) : ""} · ${esc(CONFIG.packages[p.package].label)} · $${(p.amount_cents / 100).toFixed(0)} ${p.pay_method === "bank" ? "bank" : "card"}${
+            p.pay_method === "bank" && p.bank_state === "pending" ? ` <b class="bank">· bank payment clearing</b>` : ""}${
+            p.pay_method === "bank" && p.bank_state === "late" ? ` <b class="late">· ⚠ bank payment hasn't cleared, check stripe</b>` : ""}</span>
           ${p.notes ? `<em>“${esc(p.notes)}”</em>` : ""}
           <details class="move"><summary>change class</summary>
             <form method="post" action="/admin/move">
@@ -723,7 +751,7 @@ details.move summary::-webkit-details-marker{display:none}details.move[open]{dis
 details.move form{display:flex;gap:.5rem;margin-top:.5rem;align-items:center}details.move select{font:inherit;font-size:16px;padding:.5rem .6rem;min-height:40px;border-radius:10px;border:1px solid #cdb9e6;background:#fff;color:#33224b;flex:1;min-width:0}
 li button.go{color:#fff;background:#33224b;border-color:#33224b;margin:0;min-height:40px;padding:.45rem 1.1rem}
 .wl{margin-top:.9rem;padding-top:.7rem;border-top:1px dashed #cdb9e6}.wl h3{font-size:.78rem;letter-spacing:.14em;text-transform:uppercase;color:#c98b2d;margin:0 0 .3rem}
-.wl b.offer{color:#7b5ea7}
+.wl b.offer{color:#7b5ea7}li b.bank{color:#7b5ea7;font-weight:700}li b.late{color:#a04545}
 p.msg{background:#fdfcfe;border-left:3px solid #c98b2d;border-radius:8px;padding:.6rem .9rem;font-weight:700}
 .empty{color:#9a8ab3;margin:0}p.note{color:#5a4678;font-size:.9rem}</style></head><body>
 <p style="margin:0"><a href="/admin/feedback" style="color:#7b5ea7;font-weight:700;font-size:.9rem">feedback results →</a></p><h1>class roster 👑</h1>${msg ? `<p class="msg">${esc(msg)}</p>` : ""}<p class="note">paid bookings only. <b>change class</b> moves someone to another class at no charge (let them know the new time). <b>checking out</b> means someone is paying right now; their spot is held up to ${CONFIG.holdMinutes} min. when a full class frees up, the next person on its <b>waitlist</b> gets an email and the spot is held for them for up to ${CONFIG.waitlist.offerHours} hours.</p>
@@ -828,6 +856,14 @@ export default {
       } catch (err) {
         console.error("settle failed", b.id, err.message);
       }
+    }
+    // bank payments: mark cleared, or flag ones that never arrived
+    for (const b of await L.bankPending()) {
+      try {
+        const s = await stripe(env, "GET", `checkout/sessions/${b.session_id}`);
+        if (isPaid(s)) await L.setBankState(b.id, "cleared");
+        else if (b.bank_state !== "late" && Date.now() - b.created_at > CONFIG.bankClearDays * 86400000) await L.setBankState(b.id, "late");
+      } catch (err) { console.error("bank check failed", b.id, err.message); }
     }
     // send any thank-you emails that haven't gone out yet
     for (const b of await L.unemailed()) await thankYou(env, b.id);
