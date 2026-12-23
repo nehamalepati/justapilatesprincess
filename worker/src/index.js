@@ -132,6 +132,16 @@ export class Ledger extends DurableObject {
     }
   }
 
+  logCheckoutError(e) {
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS checkout_errors (at INTEGER, method TEXT, message TEXT)`);
+    this.sql.exec(`INSERT INTO checkout_errors (at, method, message) VALUES (?, ?, ?)`, Date.now(), e.method, String(e.message).slice(0, 500));
+    this.sql.exec(`DELETE FROM checkout_errors WHERE at < ?`, Date.now() - 14 * 86400000);
+  }
+  recentCheckoutErrors() {
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS checkout_errors (at INTEGER, method TEXT, message TEXT)`);
+    return this.sql.exec(`SELECT * FROM checkout_errors WHERE at > ? ORDER BY at DESC LIMIT 5`, Date.now() - 3 * 86400000).toArray();
+  }
+
   setBankState(id, state) {
     this.sql.exec(`UPDATE bookings SET bank_state = ?, updated_at = ? WHERE id = ?`, state, Date.now(), id);
   }
@@ -579,6 +589,7 @@ async function checkout(request, env) {
   } catch (err) {
     await L.release(id);
     console.error("stripe checkout failed", err.message);
+    try { await L.logCheckoutError({ method, message: err.message }); } catch { /* never block the reply */ }
     if (method === "bank") {
       return json({ error: "paying by bank isn't available right now. please choose card, or try again later", detail: /^(sk|rk)_test_/.test(env.STRIPE_SECRET_KEY || "") ? err.message : undefined }, 502);
     }
@@ -684,6 +695,7 @@ async function adminPage(env, url) {
   const rows = await L.roster(today);
   const waitRows = await L.waitlistRows(today);
   const msg = (url.searchParams.get("msg") || "").slice(0, 200);
+  const stripeErrors = await L.recentCheckoutErrors();
   const taken = await L.counts();   // class → spots used (paid + checking out + held for a waitlist offer)
   const mine = {};       // booking → its classes
   for (const r of rows) {
@@ -752,9 +764,10 @@ details.move form{display:flex;gap:.5rem;margin-top:.5rem;align-items:center}det
 li button.go{color:#fff;background:#33224b;border-color:#33224b;margin:0;min-height:40px;padding:.45rem 1.1rem}
 .wl{margin-top:.9rem;padding-top:.7rem;border-top:1px dashed #cdb9e6}.wl h3{font-size:.78rem;letter-spacing:.14em;text-transform:uppercase;color:#c98b2d;margin:0 0 .3rem}
 .wl b.offer{color:#7b5ea7}li b.bank{color:#7b5ea7;font-weight:700}li b.late{color:#a04545}
+.stripe-err{background:#fdf0f0;border-left:3px solid #a04545;border-radius:10px;padding:.7rem 1rem;margin-bottom:1rem}.stripe-err b{color:#a04545}.stripe-err p{margin:.35rem 0 0;font-size:.88rem;overflow-wrap:anywhere}.stripe-err .hint{color:#5a4678}
 p.msg{background:#fdfcfe;border-left:3px solid #c98b2d;border-radius:8px;padding:.6rem .9rem;font-weight:700}
 .empty{color:#9a8ab3;margin:0}p.note{color:#5a4678;font-size:.9rem}</style></head><body>
-<p style="margin:0"><a href="/admin/feedback" style="color:#7b5ea7;font-weight:700;font-size:.9rem">feedback results →</a></p><h1>class roster 👑</h1>${msg ? `<p class="msg">${esc(msg)}</p>` : ""}<p class="note">paid bookings only. <b>change class</b> moves someone to another class at no charge (let them know the new time). <b>checking out</b> means someone is paying right now; their spot is held up to ${CONFIG.holdMinutes} min. when a full class frees up, the next person on its <b>waitlist</b> gets an email and the spot is held for them for up to ${CONFIG.waitlist.offerHours} hours.</p>
+<p style="margin:0"><a href="/admin/feedback" style="color:#7b5ea7;font-weight:700;font-size:.9rem">feedback results →</a></p><h1>class roster 👑</h1>${msg ? `<p class="msg">${esc(msg)}</p>` : ""}${stripeErrors.length ? `<div class="stripe-err"><b>⚠ stripe refused ${stripeErrors.length === 1 ? "a checkout" : `${stripeErrors.length} checkouts`} in the last 3 days</b>${stripeErrors.map((e) => `<p>${esc(untilLabel(e.at))} · ${esc(e.method)}: “${esc(e.message)}”</p>`).join("")}<p class="hint">this is stripe's own reason. most fixes are in your stripe dashboard (account status, payment methods or your api key).</p></div>` : ""}<p class="note">paid bookings only. <b>change class</b> moves someone to another class at no charge (let them know the new time). <b>checking out</b> means someone is paying right now; their spot is held up to ${CONFIG.holdMinutes} min. when a full class frees up, the next person on its <b>waitlist</b> gets an email and the spot is held for them for up to ${CONFIG.waitlist.offerHours} hours.</p>
 ${cards}</body></html>`, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
 }
 
