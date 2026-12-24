@@ -390,7 +390,9 @@ async function stripe(env, method, path, params) {
     method,
     headers: {
       Authorization: `Bearer ${env.STRIPE_SECRET_KEY}`,
-      "Content-Type": "application/x-www-form-urlencoded"
+      "Content-Type": "application/x-www-form-urlencoded",
+      // pinned so a future stripe update can't change how these requests behave
+      "Stripe-Version": "2026-09-30.endive"
     },
     body: params ? formEncode(params).toString() : undefined
   });
@@ -561,7 +563,8 @@ async function checkout(request, env) {
     const session = await stripe(env, "POST", "checkout/sessions", {
       mode: "payment",
       customer_email: email,
-      payment_method_types: [method === "bank" ? "us_bank_account" : "card"],
+      // card only or bank only (stripe's current name for this setting)
+      allowed_payment_method_types: [method === "bank" ? "us_bank_account" : "card"],
       client_reference_id: id,
       expires_at: Math.floor(Date.now() / 1000) + CONFIG.holdMinutes * 60 + 60,
       line_items: [{
