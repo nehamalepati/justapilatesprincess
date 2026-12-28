@@ -17,6 +17,9 @@
  *                if they don't book in time, it goes to the next person.
  */
 export const CONFIG = {
+  // true = weekly classes on pause: no new bookings or waitlist sign-ups.
+  // set back to false (and restore classes.html) to reopen.
+  paused: true,
   firstClass: "2027-01-02",
   lastClass: "2027-01-30",
   weeksAhead: 10,

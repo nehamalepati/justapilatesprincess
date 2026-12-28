@@ -505,7 +505,9 @@ async function availability(env) {
   });
 }
 
+const PAUSED_MSG = "weekly classes are on pause for now. join the mailing list to hear when they're back.";
 async function checkout(request, env) {
+  if (CONFIG.paused) return json({ error: PAUSED_MSG }, 403);
   let body;
   try { body = await request.json(); } catch { return json({ error: "bad request" }, 400); }
 
@@ -634,6 +636,7 @@ async function releaseHold(request, env) {
 // ---------------------------------------------------------------- waitlist (public)
 
 async function joinWaitlist(request, env, ctx) {
+  if (CONFIG.paused) return json({ error: PAUSED_MSG }, 403);
   let body;
   try { body = await request.json(); } catch { return json({ error: "bad request" }, 400); }
   if (body._honey) return json({ ok: true, position: 1 });
