@@ -1,6 +1,6 @@
 # just a pilates princess 👑
 
-> **weekly classes are paused (dec 27, 2026).** classes.html shows a short "on pause" note, the nav/homepage/events links to it are gone, and `paused: true` in worker/src/config.js makes the booking server refuse new bookings and waitlist sign-ups (the roster at /admin still works). to bring them back: set `paused: false`, restore the booking page with `git checkout weekly-classes-jan-2027 -- classes.html index.html events.html contact.html feedback.html` (plus the nav on other pages), and update the dates in config.js.
+> **weekly classes are paused (dec 27, 2026).** classes.html shows a short "on pause" note, the nav/homepage/events links to it are gone, and `paused: true` in worker/src/config.js makes the booking server refuse new bookings and waitlist sign-ups (the roster at /admin still works). to bring them back: set `paused: false`, restore the booking page with `git checkout origin/saved-weekly-classes -- classes.html index.html events.html contact.html feedback.html` (plus the nav on other pages), and update the dates in config.js.
 
 
 The website for [justapilatesprincess.com](https://justapilatesprincess.com) — desilates flows, restorative movement for beginners, and stretch & recovery, with a focus on women's health.
